@@ -74,13 +74,30 @@ jobs:
             docker compose version >/dev/null 2>&1 || { echo "ERROR: docker compose v2 required on PC"; exit 1; }
             COMPOSE="docker compose --env-file .env -f docker-compose.yml -f docker-compose.local.yml"
             $COMPOSE config --quiet
-            # После ребута Windows каталог кэша bind-монтов Docker Desktop исчезает,
-            # и контейнеры, созданные до ребута, ссылаются на несуществующие пути.
-            # Удаляем только не стартовавшие контейнеры — up создаст их заново.
-            stale=$($COMPOSE ps -aq --filter status=created --filter status=exited || true)
-            [ -z "$stale" ] || echo "$stale" | xargs -r docker rm -f
+            # Docker Desktop после ребута Windows точечно теряет кэш bind-монтов:
+            # контейнер создаётся, но старт падает с "no such file or directory".
+            # Возвращаем ID только реально не стартовавших: created или exited != 0.
+            # Успешные one-shot контейнеры (Exited 0) не трогаем.
+            failed_ids() {
+              for id in $($COMPOSE ps -aq); do
+                st=$(docker inspect -f '{{.State.Status}}' "$id")
+                ec=$(docker inspect -f '{{.State.ExitCode}}' "$id")
+                if [ "$st" = "created" ] || { [ "$st" = "exited" ] && [ "$ec" -ne 0 ]; }; then
+                  echo "$id"
+                fi
+              done
+            }
             $COMPOSE up -d --build
-            $COMPOSE up -d --force-recreate caddy relay_server derper headscale headplane authentik_server authentik_worker
+            for attempt in 1 2 3; do
+              stale=$(failed_ids)
+              [ -z "$stale" ] && break
+              echo "retry $attempt: recreating failed containers"
+              echo "$stale" | xargs -r docker rm -f
+              sleep 3
+              $COMPOSE up -d || true
+            done
+            stale=$(failed_ids)
+            [ -z "$stale" ] || { echo "ERROR: containers failed to start after retries"; exit 1; }
             docker compose --env-file .env -f monitoring/docker-compose.yml config --quiet
             docker compose --env-file .env -f monitoring/docker-compose.yml up -d
             docker image prune -f
