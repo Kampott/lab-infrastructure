@@ -37,3 +37,4 @@ fix_owner volumes/grafana-data 472:1001
 fix_owner volumes/prometheus-data 65534:1001
 fix_owner volumes/headscale 1000:1001
 fix_owner volumes/headplane 1000:1001
+fix_owner volumes/n8n 1000:1001
