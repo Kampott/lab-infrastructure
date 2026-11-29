@@ -130,22 +130,9 @@ ${s3__domain} {
 	redir @insecure https://{host}{uri} permanent
 	reverse_proxy ${s3__upstream}
 }
-${s3__domain_panel} {
-	${caddy__tls_directive}
-	@insecure protocol http
-	redir @insecure https://{host}{uri} permanent
-	reverse_proxy ${s3__upstream_panel}
-}
 ${sftp__domain} {
 	${caddy__tls_directive}
 	@insecure protocol http
 	redir @insecure https://{host}{uri} permanent
 	reverse_proxy sftp_proxy:8000
-}
-
-${frt__domain} {
-	${caddy__tls_directive}
-	@insecure protocol http
-	redir @insecure https://{host}{uri} permanent
-	reverse_proxy ${frt__upstream}
 }
