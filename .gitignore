@@ -13,7 +13,7 @@ config/certs/caddy-local-ca.key
 
 # Docker volumes
 volumes/
-data/
+/data/
 services/relay/relay.toml
 
 # Backups

@@ -1,0 +1,335 @@
+{
+  "meta": {
+    "title": "LABID — Laboratory of Biomedical Imaging and Data Analysis",
+    "description": "LABID at SPbPU: artificial intelligence, computer vision and biomedical data analysis for neuroscience and research on neurodegenerative diseases."
+  },
+  "navigation": [
+    {
+      "label": "Research",
+      "href": "#research"
+    },
+    {
+      "label": "Projects",
+      "href": "#projects"
+    },
+    {
+      "label": "Laboratory",
+      "href": "#lab"
+    }
+  ],
+  "hero": {
+    "eyebrow": "Biomedical Imaging & Data Analysis Lab · SPbPU",
+    "title": "Exploring biomedical data with artificial intelligence",
+    "lead": "We develop algorithms and software tools for microscopy, neuron analysis and scientific data — from fundamental neuroscience to reproducible digital methods.",
+    "primaryAction": {
+      "label": "View projects",
+      "href": "#projects"
+    },
+    "secondaryAction": {
+      "label": "About the lab",
+      "href": "#lab"
+    },
+    "caption": {
+      "number": "01",
+      "text": "biomedical data × artificial intelligence"
+    },
+    "media": {
+      "src": "/media/en/brand/labid-identity.jpg",
+      "alt": "LABID brand visual composition with a neuron image"
+    }
+  },
+  "metrics": {
+    "eyebrow": "Method results",
+    "title": "Measurable improvements in microscopy data processing",
+    "items": [
+      {
+        "value": "6 min",
+        "label": "3D image processed by a neural network",
+        "note": "2048×2048×32 on RTX 3080",
+        "method": "NeuroDecon"
+      },
+      {
+        "value": "48.4 dB",
+        "label": "PSNR of neural-network deconvolution",
+        "note": "vs. 31.2 dB for the Richardson–Lucy method",
+        "method": "NeuroDecon"
+      },
+      {
+        "value": "54%",
+        "label": "RMSE reduction",
+        "note": "for the developed denoising method",
+        "method": "TriDeFusion"
+      },
+      {
+        "value": "20%",
+        "label": "PSNR increase",
+        "note": "compared with traditional denoising methods",
+        "method": "TriDeFusion"
+      }
+    ]
+  },
+  "research": {
+    "eyebrow": "Research",
+    "title": "At the intersection of neuroscience, computer vision and data engineering",
+    "intro": "The laboratory brings together biologists, programmers and AI researchers. Work focuses on practical tools that help extract more information from complex biomedical data.",
+    "items": [
+      {
+        "index": "01",
+        "title": "Microscopy images",
+        "text": "Denoising, deconvolution and quality enhancement of 3D fluorescence images with neural-network and classical methods."
+      },
+      {
+        "index": "02",
+        "title": "Neuron morphology",
+        "text": "Segmentation, measurement and classification of dendritic spines to study synaptic plasticity and neurodegenerative changes."
+      },
+      {
+        "index": "03",
+        "title": "Neuronal activity",
+        "text": "Analysis of activity time series of individual neurons and neural networks, including interpretable machine-learning models."
+      },
+      {
+        "index": "04",
+        "title": "Scientific data and knowledge",
+        "text": "Tools for annotating, reusing and searching research data, plus retrieval-augmented generation systems for biomedical tasks."
+      }
+    ]
+  },
+  "projects": {
+    "eyebrow": "Key projects",
+    "title": "Tools for biomedical data analysis",
+    "items": [
+      {
+        "id": "tridefusion",
+        "code": "https://github.com/Biomed-imaging-lab/TriDeFusion",
+        "number": "01",
+        "title": "TriDeFusion + FRT",
+        "category": "Image restoration",
+        "summary": "A hybrid denoising method and a cloud service for fluorescence microscopy data.",
+        "description": "TriDeFusion combines RAUDen neural-network denoising with optimized wavelet filtering. FRT moves processing to the cloud, letting users run denoising and deconvolution without their own computing resources.",
+        "media": {
+          "src": "/media/en/projects/tridefusion.jpg",
+          "alt": "LABID materials on TriDeFusion: neural-network denoising architecture and microscopy image examples"
+        },
+        "facts": [
+          "3D fluorescence microscopy",
+          "RAUDen + Wavelet",
+          "cloud processing"
+        ],
+        "publications": [
+          {
+            "label": "TriDeFusion — IEEE SIBIRCON 2024",
+            "url": "https://www.researchgate.net/publication/386153989_TriDeFusion_Enhanced_denoising_algorithm_for_3D_fluorescence_microscopy_images_integrating_modified_Noise2Noise_and_Non-local_means"
+          },
+          {
+            "label": "FRT web service — conference proceedings 2023",
+            "url": "https://doi.org/10.14341/CBAI-2023-39"
+          }
+        ]
+      },
+      {
+        "id": "neurodecon",
+        "code": "https://github.com/Biomed-imaging-lab/NeuroDecon",
+        "number": "02",
+        "title": "NeuroDecon",
+        "category": "Deep learning",
+        "summary": "A neural-network algorithm for super-resolution of 3D microscopy images.",
+        "description": "The method uses calibration fluorescence microspheres and mathematically simulated objects to generate training data. The architecture combines U-Net and residual blocks, making volumetric image processing more efficient.",
+        "media": {
+          "src": "/media/en/projects/neurodecon.jpg",
+          "alt": "LABID materials on NeuroDecon: neural-network deconvolution of 3D microscopy images"
+        },
+        "facts": [
+          "U-Net",
+          "residual blocks",
+          "3D deconvolution"
+        ],
+        "publications": [
+          {
+            "label": "International Journal of Molecular Sciences, 2025",
+            "url": "https://doi.org/10.3390/ijms26188770"
+          }
+        ]
+      },
+      {
+        "id": "spinetool",
+      "code": "https://github.com/Biomed-imaging-lab/SpineTool",
+        "number": "03",
+        "title": "SpineTool",
+        "category": "Neuron morphology",
+        "summary": "Open-source software for comprehensive analysis of dendritic spines.",
+        "description": "SpineTool combines semi-automatic segmentation, morphological parameter calculation, clustering, manual labeling and classification of dendritic spines. The tool is used to study synaptic plasticity and Alzheimer's disease models.",
+        "media": {
+          "src": "/media/en/projects/spinetool.jpg",
+          "alt": "LABID materials on SpineTool: segmentation and morphological analysis of dendritic spines"
+        },
+        "facts": [
+          "3D segmentation",
+          "morphometry",
+          "classification"
+        ],
+        "publications": [
+          {
+            "label": "Scientific Reports, 2023",
+            "url": "https://pubmed.ncbi.nlm.nih.gov/37386071/"
+          },
+          {
+            "label": "Current Protocols, 2024",
+            "url": "https://pubmed.ncbi.nlm.nih.gov/39641661/"
+          }
+        ]
+      },
+      {
+        "id": "neuroactivity",
+        "number": "04",
+        "title": "NeuroActivityToolkit",
+        "category": "Neuronal activity",
+        "summary": "A toolkit for quantitative analysis of fluorescence recordings of neuronal activity.",
+        "description": "The project automates the calculation of statistical characteristics of activity time series of individual neurons and the neuronal network. The approach is used to compare activity and study effects related to neurodegenerative diseases.",
+        "media": {
+          "src": "/media/en/projects/neuroactivity.jpg",
+          "alt": "LABID materials on neuronal activity recording with electrophysiological and fluorescence methods"
+        },
+        "facts": [
+          "calcium imaging",
+          "time series",
+          "neural networks"
+        ],
+        "publications": [
+          {
+            "label": "Journal of Imaging, 2023",
+            "url": "https://www.mdpi.com/2313-433X/9/11/243"
+          }
+        ]
+      },
+      {
+        "id": "neurorag",
+        "code": "https://github.com/Biomed-imaging-lab/NeuroRAG",
+        "number": "05",
+        "title": "NeuroRAG",
+        "category": "Scientific search",
+        "summary": "A multi-agent question-answering system for neuroscience.",
+        "description": "NeuroRAG combines large language models and retrieval-augmented generation: it decomposes complex questions, retrieves data from domain sources and applies extra filtering and verification steps to the answers.",
+        "media": {
+          "src": "/media/en/projects/neurorag.jpg",
+          "alt": "LABID materials on the shared knowledge base and query decomposition in NeuroRAG"
+        },
+        "facts": [
+          "RAG",
+          "multi-agent",
+          "scientific sources"
+        ],
+        "publications": []
+      },
+      {
+        "id": "neurt",
+        "number": "06",
+        "title": "NEuRT",
+        "category": "Explainable AI",
+        "summary": "A transformer model for analyzing and interpreting the activity of real brain networks.",
+        "description": "NEuRT is pretrained on the open MICrONS dataset and adapts to small user samples. Interpretation methods show which activity patterns drive the model's decisions.",
+        "media": {
+          "src": "/media/en/projects/neurt.jpg",
+          "alt": "NEuRT experiment scheme for explainable analysis of neuronal activity"
+        },
+        "facts": [
+          "Transformer",
+          "Attention Rollout",
+          "MICrONS ~270 GB"
+        ],
+        "publications": [
+          {
+            "label": "IEEE Transactions on Neural Systems and Rehabilitation Engineering, 2026",
+            "url": "https://ieeexplore.ieee.org/document/11502010/authors#authors"
+          }
+        ]
+      }
+    ]
+  },
+  "lab": {
+    "eyebrow": "Laboratory",
+    "title": "An environment where biology and software engineering work together",
+    "text": "LABID was founded at Peter the Great St. Petersburg Polytechnic University. The team unites researchers of different backgrounds and takes projects from a biological question to software implementation and a scientific publication.",
+    "media": [
+      {
+        "src": "/media/en/lab/work-session.jpg",
+        "alt": "LABID staff working together at a computer"
+      },
+      {
+        "src": "/media/en/lab/presentation.jpg",
+        "alt": "Discussing a project during a laboratory meeting"
+      }
+    ]
+  },
+  "contacts": {
+    "eyebrow": "Contacts",
+    "title": "Open to scientific collaboration",
+    "person": {
+      "role": "Head of the laboratory",
+      "name": "Ekaterina I. Pchitskaya, PhD",
+      "description": "Associate professor at the Higher School of Biomedical Systems and Technologies, SPbPU. Research at the intersection of neuroscience, microscopy image analysis and artificial intelligence.",
+      "photo": {
+        "src": "/media/en/team/ekaterina-pchitskaya.jpg",
+        "alt": "Ekaterina I. Pchitskaya in the laboratory"
+      }
+    },
+    "organization": {
+      "name": "Peter the Great St. Petersburg Polytechnic University",
+      "url": "https://www.spbstu.ru/university/about-the-university/personalities/227066_pchitskaya_ekaterina_igorevna/"
+    },
+    "phone": "+7 (921) 939-93-66",
+    "emails": [
+      "pchitskaya_ei@spbstu.ru",
+      "katrin.pchitskaya@gmail.com"
+    ],
+    "profiles": [
+      {
+        "label": "Telegram",
+        "url": "https://t.me/katrin_pch"
+      },
+      {
+        "label": "Scopus",
+        "url": "https://www.scopus.com/authid/detail.uri?authorId=56566603700"
+      },
+      {
+        "label": "Google Scholar",
+        "url": "https://scholar.google.ru/citations?user=4pRITHkAAAAJ&hl=ru"
+      }
+    ],
+    "qr": {
+      "src": "/qr.jpg",
+      "alt": "QR code for a quick link to contacts"
+    }
+  },
+  "footer": {
+    "shortName": "LABID",
+    "note": "Laboratory of Biomedical Imaging and Data Analysis, Peter the Great Polytechnic University",
+    "links": [
+      {
+        "label": "Telegram",
+        "url": "https://t.me/labidlaba"
+      },
+      {
+        "label": "GitHub",
+        "url": "https://github.com/Biomed-imaging-lab"
+      },
+      {
+        "label": "Hugging Face",
+        "url": "https://huggingface.co/Biomed-imaging-lab"
+      }
+    ]
+  },
+  "ui": {
+    "brandLabel": "LABID — back to top",
+    "navLabel": "Main navigation",
+    "headerContacts": "Contacts",
+    "factsLabel": "Key features",
+    "publicationsLabel": "Publications",
+    "codeLabel": "Code",
+    "phoneLabel": "Phone",
+    "emailLabel": "Email",
+    "profileLabel": "University website",
+    "langLabel": "Language",
+    "footerLinksLabel": "Laboratory links"
+  }
+}
