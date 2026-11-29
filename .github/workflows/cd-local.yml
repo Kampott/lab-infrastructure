@@ -56,7 +56,6 @@ jobs:
           script: |
             set -e
             REF='${{ steps.target.outputs.ref }}'
-            sudo chown -R "$(whoami)":"$(whoami)" /home/deploy/lab-infrastructure-deploy 2>/dev/null || chown -R "$(whoami)":"$(whoami)" /home/deploy/lab-infrastructure-deploy 2>/dev/null || true
             cd /home/deploy/lab-infrastructure-deploy
             git config --global --add safe.directory /home/deploy/lab-infrastructure-deploy || true
             git fetch origin

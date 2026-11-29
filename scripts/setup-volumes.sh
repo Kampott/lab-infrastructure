@@ -38,3 +38,5 @@ fix_owner volumes/prometheus-data 65534:1001
 fix_owner volumes/headscale 1000:1001
 fix_owner volumes/headplane 1000:1001
 fix_owner volumes/n8n 1000:1001
+fix_owner volumes/authentik-postgres 70:70
+fix_owner volumes/postgres 999:999
