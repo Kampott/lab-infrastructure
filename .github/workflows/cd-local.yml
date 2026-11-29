@@ -69,20 +69,18 @@ jobs:
               hskey-api-*) ;;
               *) echo "ERROR: headplane__api_key in PC .env must be hskey-api-..."; exit 1 ;;
             esac
-            rm -f services/caddy/Caddyfile services/relay/relay.toml \
-              services/headscale/headscale/config.yaml services/headscale/headscale/derp.yaml \
-              services/headscale/headplane/config.yaml \
-              services/authentik/blueprints/headscale-oidc.yaml services/authentik/blueprints/headplane-oidc.yaml \
-              services/authentik/blueprints/branding.yaml services/authentik/blueprints/approval-outpost.yaml \
-              services/authentik/blueprints/vaultwarden-oidc.yaml services/authentik/blueprints/nas-oidc.yaml \
-              services/authentik/blueprints/nas-ldap.yaml services/authentik/blueprints/gitlab-oidc.yaml \
-              services/authentik/blueprints/clearml-oidc.yaml
             bash scripts/render.sh
             bash scripts/setup-volumes.sh
             docker compose version >/dev/null 2>&1 || { echo "ERROR: docker compose v2 required on PC"; exit 1; }
-            docker compose --env-file .env -f docker-compose.yml -f docker-compose.local.yml config --quiet
-            docker compose --env-file .env -f docker-compose.yml -f docker-compose.local.yml up -d --build
-            docker compose --env-file .env -f docker-compose.yml -f docker-compose.local.yml up -d --force-recreate caddy relay_server derper headscale headplane authentik_server authentik_worker
+            COMPOSE="docker compose --env-file .env -f docker-compose.yml -f docker-compose.local.yml"
+            $COMPOSE config --quiet
+            # После ребута Windows каталог кэша bind-монтов Docker Desktop исчезает,
+            # и контейнеры, созданные до ребута, ссылаются на несуществующие пути.
+            # Удаляем только не стартовавшие контейнеры — up создаст их заново.
+            stale=$($COMPOSE ps -aq --filter status=created --filter status=exited || true)
+            [ -z "$stale" ] || echo "$stale" | xargs -r docker rm -f
+            $COMPOSE up -d --build
+            $COMPOSE up -d --force-recreate caddy relay_server derper headscale headplane authentik_server authentik_worker
             docker compose --env-file .env -f monitoring/docker-compose.yml config --quiet
             docker compose --env-file .env -f monitoring/docker-compose.yml up -d
             docker image prune -f

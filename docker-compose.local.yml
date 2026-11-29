@@ -37,8 +37,10 @@ services:
   authentik_proxy:
     extra_hosts:
       - "${authentik__domain}:host-gateway"
+    environment:
+      SSL_CERT_DIR: /etc/ssl/certs:/etc/ssl/certs/caddy-local
     volumes:
-      - ./config/certs/caddy-local-ca.pem:/etc/ssl/certs/ca-certificates.crt:ro
+      - ./volumes/caddy-data/caddy/pki/authorities/local:/etc/ssl/certs/caddy-local:ro
     depends_on:
       caddy: { condition: service_healthy }
   vaultwarden:
