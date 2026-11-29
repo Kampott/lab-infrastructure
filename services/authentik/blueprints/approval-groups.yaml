@@ -1,0 +1,39 @@
+---
+version: 1
+metadata:
+  name: lab approval groups
+  labels:
+    blueprints.goauthentik.io/description: Role and access groups for lab pipeline
+entries:
+  - id: role-admin-g
+    model: authentik_core.group
+    state: present
+    identifiers: { name: role-admin }
+    attrs:
+      parent: !Find [authentik_core.group, [name, leader]]
+  - id: role-lead-g
+    model: authentik_core.group
+    state: present
+    identifiers: { name: role-lead }
+    attrs: {}
+  - id: role-staff-g
+    model: authentik_core.group
+    state: present
+    identifiers: { name: role-staff }
+    attrs: {}
+  - id: role-student-g
+    model: authentik_core.group
+    state: present
+    identifiers: { name: role-student }
+    attrs: {}
+  # access-groups
+  - { id: acc-obsidian-g,    model: authentik_core.group, state: present, identifiers: { name: access-obsidian },   attrs: {} }
+  - { id: acc-gitlab-g,      model: authentik_core.group, state: present, identifiers: { name: access-gitlab },     attrs: {} }
+  - { id: acc-vaultwarden-g, model: authentik_core.group, state: present, identifiers: { name: access-vaultwarden },attrs: {} }
+  - { id: acc-plane-g,       model: authentik_core.group, state: present, identifiers: { name: access-plane },      attrs: {} }
+  - { id: acc-headscale-g,   model: authentik_core.group, state: present, identifiers: { name: access-headscale },  attrs: {} }
+  - { id: acc-rndhub-g,      model: authentik_core.group, state: present, identifiers: { name: access-rndhub },     attrs: {} }
+  - { id: acc-github-g,      model: authentik_core.group, state: present, identifiers: { name: access-github },     attrs: {} }
+  - { id: acc-nas-g,         model: authentik_core.group, state: present, identifiers: { name: access-nas },        attrs: {} }
+  - { id: acc-s3-g,          model: authentik_core.group, state: present, identifiers: { name: access-s3 },         attrs: {} }
+  - { id: acc-clearml-g,     model: authentik_core.group, state: present, identifiers: { name: access-clearml },    attrs: {} }

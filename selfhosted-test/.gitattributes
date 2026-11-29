@@ -1,0 +1,10 @@
+# Переводы строк: в репозитории и при checkout всегда LF, без конвертации на платформах.
+* text=auto eol=lf
+
+# Бинарные файлы не преобразуем.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary

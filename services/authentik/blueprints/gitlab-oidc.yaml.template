@@ -1,0 +1,112 @@
+# scripts/render.sh превращает этот файл в gitlab-oidc.yaml (в git не попадает).
+# Создаёт поставщика OIDC и приложение для входа GitLab через authentik.
+#
+# Доступ закрыт группой authentik "access-gitlab" (членство ведётся вручную в
+# интерфейсе authentik) либо членством в группе суперпользователя authentik —
+# так одна неверно настроенная группа не запирает последнего администратора.
+version: 1
+metadata:
+  name: GitLab OIDC provider
+  labels:
+    blueprints.goauthentik.io/description: OIDC provider + application for GitLab SSO
+
+entries:
+  # GitLab читает адрес из заявки почты, а встроенное сопоставление области
+  # почты authentik с 2025.10 возвращает email_verified false, — поэтому у
+  # поставщика своё сопоставление.
+  - id: gl-scope-email
+    model: authentik_providers_oauth2.scopemapping
+    identifiers:
+      name: "GitLab email (verified)"
+    attrs:
+      scope_name: email
+      description: Email address with email_verified set to true
+      expression: |
+        return {
+            "email": request.user.email,
+            "email_verified": True,
+        }
+
+  - id: gl-group
+    model: authentik_core.group
+    identifiers:
+      name: access-gitlab
+
+  # authentik убрал столбец is_superuser из таблицы пользователей: теперь это
+  # свойство, которое сообщает о членстве в группе с признаком суперпользователя
+  # (из коробки — «authentik Admins»), поэтому выражение ниже пропускает любого
+  # администратора authentik без второго членства в группе.
+  - id: gl-policy-superuser
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: "GitLab SSO: group members or superusers"
+    attrs:
+      execution_logging: true
+      expression: |
+        return request.user.is_superuser or ak_is_group_member(request.user, name="access-gitlab")
+
+  - id: provider-gitlab
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers:
+      name: gitlab
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: gitlab
+      client_secret: ${gitlab__oidc_client_secret}
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_code_validity: "minutes=5"
+      access_token_validity: "hours=8"
+      refresh_token_validity: "days=7"
+      redirect_uris:
+        - matching_mode: strict
+          url: https://${gitlab__domain}/users/auth/openid_connect/callback
+          redirect_uri_type: authorization
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+        - !KeyOf gl-scope-email
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, offline_access]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      include_claims_in_id_token: true
+
+  - id: app-gitlab
+    model: authentik_core.application
+    identifiers:
+      slug: gitlab
+    attrs:
+      name: GitLab
+      provider: !Find [authentik_providers_oauth2.oauth2provider, [name, gitlab]]
+      launch_url: https://${gitlab__domain}/
+      policy_engine_mode: any
+
+  # Пропуск определяют политики приложения, а не поставщика OAuth2: поставщик —
+  # не объект привязки политик и именно с ним говорит сторонний клиент. Режим по
+  # умолчанию «any», поэтому достаточно прохождения любой из привязок.
+  # identifiers у записи со схемой обязательны: импортер сопоставляет по ним
+  # существующие объекты и отказывается от записи без них, хотя привязку политики
+  # руками никто не ищет.
+  - id: gl-binding-group
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-gitlab
+      group: !KeyOf gl-group
+      order: 0
+    attrs:
+      enabled: true
+      negate: false
+      timeout: 30
+      failure_result: false
+
+  - id: gl-binding-superuser
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-gitlab
+      policy: !KeyOf gl-policy-superuser
+      order: 1
+    attrs:
+      enabled: true
+      negate: false
+      timeout: 30
+      failure_result: false

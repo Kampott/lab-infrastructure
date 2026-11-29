@@ -1,0 +1,1717 @@
+{
+  "id": "b3f1a0c0-0007-4000-8000-000000000007",
+  "name": "W7-Admin-Users",
+  "active": true,
+  "nodes": [
+    {
+      "id": "0b0634fc-ff72-5b14-943b-635717e824d5",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "7fcfa8c1-9d66-5633-aafa-5ffdf48bb67d",
+      "name": "SSO",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const h = $json.headers || {};\nconst fixMojibake = (s) => {\n  if (!s) return '';\n  try {\n    const bytes = Buffer.from(String(s), 'latin1');\n    const decoded = bytes.toString('utf8');\n    // если после декодирования появились \"кракозябры-заменители\" - вернуть оригинал\n    if (decoded.includes('�')) return String(s);\n    return decoded;\n  } catch (e) {\n    return String(s);\n  }\n};\nconst email = String(h['x-authentik-email'] || '').toLowerCase();\nconst uid = h['x-authentik-uid'] || '';\nconst username = h['x-authentik-username'] || '';\nconst display_name = fixMojibake(h['x-authentik-name']) || username || '';\nlet groups = h['x-authentik-groups'];\ngroups = Array.isArray(groups) ? groups\n  : typeof groups === 'string' ? groups.split(/[|,]/).map(s=>s.trim()).filter(Boolean) : [];\nconst role = groups.find(g=>g.startsWith('role-')) || '';\nif (!email || !uid) throw new Error('Missing SSO headers');\nreturn { json: { ...$json, email, uid, username, display_name, groups, role, ts: new Date().toISOString() } };"
+      }
+    },
+    {
+      "id": "d0407cf0-c6c9-5240-98b3-c18db028aa20",
+      "name": "IsAdmin",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "aafef48f-a088-58bd-897c-a71ed161b998",
+              "leftValue": "={{ ($json.groups || []).includes('role-admin') }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "e08bcdf2-e048-58ea-8fb9-74106cbcc14a",
+      "name": "RespondForbidden",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        720,
+        200
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 403,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "Доступ только для role-admin"
+      }
+    },
+    {
+      "id": "25322c76-a7dd-5909-8697-79828fb3a42e",
+      "name": "IsAction",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        720,
+        -320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "0769c744-b5b0-5b4d-85bf-d290ec55a9cc",
+              "leftValue": "={{ Boolean(($json.query||{}).do === '1' && ($json.query||{}).action) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "af664203-96d1-5425-bc30-0a97b674116f",
+      "name": "FetchAKUsers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        960,
+        -900
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://authentik-server:9000/api/v3/core/users/?page_size=100",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "649e9233-4606-5e40-8f7d-976772879bab",
+      "name": "FetchAKGroups",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        960,
+        -780
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://authentik-server:9000/api/v3/core/groups/?page_size=100",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "99e8f188-f32f-5c0a-9908-13967fb94842",
+      "name": "LoadShares",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        960,
+        -660
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT s.id, s.path, s.vault_name, s.vault_id, s.visibility, s.owner_user_id,\n       u.email AS owner_email\nFROM shares s\nJOIN users u ON u.id = s.owner_user_id\nWHERE s.kind = 'folder'\nORDER BY s.vault_name NULLS LAST, s.path;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "09bda3e8-d566-5581-9121-88acf309fbde",
+      "name": "LoadMembers",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        960,
+        -540
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT sm.share_id, sm.user_id, sm.role, sm.created_at,\n       u.email, u.id AS cp_user_id\nFROM share_members sm\nLEFT JOIN users u ON u.id = sm.user_id\nORDER BY sm.created_at DESC;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "c2269250-5568-51ee-8d6f-95da5f3f08af",
+      "name": "AggBeforeVW",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        -420
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: {} }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "aacdfc9e-0f59-50bf-8f9a-1d4a3f3703c6",
+      "name": "VWTokenAdm",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        960,
+        -380
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://vaultwarden/identity/connect/token",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": []
+        },
+        "contentType": "form-urlencoded",
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "name": "client_id",
+              "value": "={{ $env.VAULTWARDEN_API_CLIENT_ID }}"
+            },
+            {
+              "name": "client_secret",
+              "value": "={{ $env.VAULTWARDEN_API_CLIENT_SECRET }}"
+            },
+            {
+              "name": "scope",
+              "value": "api"
+            },
+            {
+              "name": "device_identifier",
+              "value": "9d1a2b3c-aaaa-bbbb-cccc-123456789abc"
+            },
+            {
+              "name": "device_name",
+              "value": "lab-n8n-admin"
+            },
+            {
+              "name": "device_type",
+              "value": "API"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5eb93dc9-33d8-5cfc-b50c-e10c40e6a412",
+      "name": "VWTokenOut",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        -380
+      ],
+      "parameters": {
+        "jsCode": "const r = $json || {};\nconst token = r.access_token || r.accessToken || '';\nif (!token) throw new Error('vw: no access_token');\nreturn { json: { vwToken: token } };"
+      }
+    },
+    {
+      "id": "9a6cf111-bc85-5a34-a7ae-4a7c1a553d72",
+      "name": "VWSyncAdm",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        -380
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://vaultwarden/api/sync",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOut').first().json.vwToken }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cf616b93-bfca-56dd-a02c-8fffcf7e628d",
+      "name": "VWGetOrgAdm",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        -380
+      ],
+      "parameters": {
+        "jsCode": "const sync = $json || {};\nlet orgId = null;\n\n// 1) profile.organizations (чаще всего у client_credentials)\nif (Array.isArray(sync.profile?.organizations) && sync.profile.organizations.length) {\n  const o = sync.profile.organizations[0];\n  orgId = o.id || o.organizationId;\n}\n\n// 2) корневой organizations (на всякий случай)\nif (!orgId && Array.isArray(sync.organizations) && sync.organizations.length) {\n  const o = sync.organizations[0];\n  orgId = o.id || o.organizationId;\n}\n\n// 3) из collections\nif (!orgId && Array.isArray(sync.collections)) {\n  const c = sync.collections.find(x => x && x.organizationId);\n  if (c) orgId = c.organizationId;\n}\n\n// 4) из ciphers\nif (!orgId && Array.isArray(sync.ciphers)) {\n  const c = sync.ciphers.find(x => x && x.organizationId);\n  if (c) orgId = c.organizationId;\n}\n\nif (!orgId) throw new Error('vw: no orgId found in /api/sync');\nreturn { json: { orgId } };"
+      }
+    },
+    {
+      "id": "a344784c-f8fa-5438-985c-fad87a0e9dca",
+      "name": "VWListUsers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1680,
+        -380
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://vaultwarden/api/organizations/{{ $('VWGetOrgAdm').first().json.orgId }}/users?includeCollections=true",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOut').first().json.vwToken }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "426a7342-bace-55e5-a390-902757373ac1",
+      "name": "VWListColsAdm",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1860,
+        -380
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://vaultwarden/api/organizations/{{ $('VWGetOrgAdm').first().json.orgId }}/collections",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOut').first().json.vwToken }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "53a671bc-9999-5bbb-8ac9-57350f9a505e",
+      "name": "CatalogW7",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        -380
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst cat = JSON.parse(fs.readFileSync('/data/catalog.json','utf8'));\nreturn { json: { ...$json, ...cat } };"
+      }
+    },
+    {
+      "id": "f7195713-d03e-51b8-bb38-78337c8d0217",
+      "name": "Prepare",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        -580
+      ],
+      "parameters": {
+        "jsCode": "const akUsers = ($('FetchAKUsers').first()?.json?.results || []);\nconst akGroups = ($('FetchAKGroups').first()?.json?.results || []);\nconst shares = ($('LoadShares').all() || []).map(i=>i.json).filter(x=>x && Object.keys(x).length);\nconst members = ($('LoadMembers').all() || []).map(i=>i.json).filter(x=>x && Object.keys(x).length);\nlet vwUsers = [];\ntry {\n  const res = $('VWListUsers').first()?.json;\n  if (Array.isArray(res)) vwUsers = res;\n  else if (Array.isArray(res?.data)) vwUsers = res.data;\n  else if (Array.isArray(res?.users)) vwUsers = res.users;\n} catch(e) { vwUsers = []; }\n\nconst isEnc = (n) => {\n  if (typeof n !== 'string') return true;\n  const s = n.trim();\n  if (!s) return true;\n  if (s.startsWith('2.')) return true;\n  if (s.includes('|')) return true;\n  if (s.length > 60 && /^[A-Za-z0-9+/=_-]+$/.test(s)) return true;\n  return false;\n};\n\nlet catMap = {};\ntry {\n  const cat = $('CatalogW7').first()?.json || {};\n  const resources = Array.isArray(cat.resources) ? cat.resources : [];\n  for (const r of resources) {\n    const cu = r.vaultwarden_collection_uuid;\n    if (cu) catMap[String(cu).toLowerCase()] = r.name || r.display_name || r.id;\n  }\n} catch(e) { catMap = {}; }\n\nlet vwCollections = [];\ntry {\n  const sync = $('VWSyncAdm').first()?.json || {};\n  const syncCols = Array.isArray(sync.collections) ? sync.collections : [];\n  const map = new Map();\n  for (const c of syncCols) {\n    if (!c) continue;\n    const cid = c.id || c.uuid || c.collectionId;\n    if (cid) map.set(String(cid).toLowerCase(), { ...c, id: cid });\n  }\n  for (const [key, val] of map.entries()) {\n    if (catMap[key]) {\n      val.name = catMap[key];\n    } else if (val.name && isEnc(val.name)) {\n      // не трогаем, рендер покажет \"Коллекция XXXX\"\n    }\n  }\n  vwCollections = Array.from(map.values());\n  if (vwCollections.length === 0 && syncCols.length) vwCollections = syncCols;\n} catch(e) { vwCollections = []; }\n\nconst q = $('Webhook').first()?.json?.query || $json.query || {};\nreturn [{ json: { tab: q.tab||'users', ak_users: akUsers, ak_groups: akGroups, shares, members, vw_users: vwUsers, vwUsers: vwUsers, vw_collections: vwCollections } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "bbc7147d-d5bd-5c1f-9dd4-dfb5a4065f7b",
+      "name": "RenderAdmin",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        -580
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst esc = s => String(s == null ? '' : s).replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\nconst tab = ($json.tab || 'users');\nconst akUsers = $json.ak_users || [];\nconst akGroups = $json.ak_groups || [];\nconst shares = $json.shares || [];\nconst members = $json.members || [];\nconst vwUsers = Array.isArray($json.vw_users) ? $json.vw_users : (Array.isArray($json.vwUsers) ? $json.vwUsers : []);\nconst vwCollections = Array.isArray($json.vw_collections) ? $json.vw_collections : [];\nconst vwColMap = {};\nfor (const c of vwCollections) {\n  if (!c) continue;\n  const cid = c.id || c.uuid || c.collectionId || c.collectionUuid;\n  if (cid) {\n    vwColMap[String(cid)] = c;\n    // иногда совпадение может быть по другим ключам\n    if (c.externalId) vwColMap[String(c.externalId)] = c;\n  }\n}\nconst isEnc = (n) => {\n  if (typeof n !== 'string') return true;\n  const s = n.trim();\n  if (!s) return true;\n  if (s.startsWith('2.')) return true;\n  if (s.includes('|')) return true;\n  if (s.length > 60 && /^[A-Za-z0-9+/=_-]+$/.test(s)) return true;\n  return false;\n};\nconst sso = $('SSO').first().json || {};\nconst groupOpts = akGroups.map(g => `<option value=\"${esc(g.pk)}\">${esc(g.name)}</option>`).join('');\nconst userRows = akUsers.map(u => {\n  const groups = (u.groups_obj || []).map(g=>g.name).join(', ');\n  const userGroups = u.groups_obj || [];\n  let groupsBlock = '';\n  if (userGroups.length) {\n    const opts = userGroups.map(g => {\n      const isVw = /vaultwarden/i.test(g.name);\n      return `<option value=\"${esc(g.pk)}\">${esc(g.name)}${isVw ? ' [Vaultwarden]' : ''}</option>`;\n    }).join('');\n    groupsBlock = `<form method=\"GET\" action=\"${base}/webhook/admin-users\" style=\"display:flex;gap:8px;align-items:center;flex-wrap:wrap\" onsubmit=\"return confirm('Удалить пользователя из выбранной группы?')\">\n      <input type=\"hidden\" name=\"tab\" value=\"users\">\n      <input type=\"hidden\" name=\"do\" value=\"1\">\n      <input type=\"hidden\" name=\"action\" value=\"remove_from_group\">\n      <input type=\"hidden\" name=\"user_pk\" value=\"${esc(u.pk)}\">\n      <select name=\"group_id\" required style=\"padding:6px 10px;border:1px solid #d1d5db;border-radius:8px\">${opts}</select>\n      <button class=\"btn\">Удалить из группы</button>\n    </form>`;\n  } else {\n    groupsBlock = `<span class=\"note\">Не состоит ни в одной управляемой группе</span>`;\n  }\n\n  return `<tr>\n    <td>${esc(u.email || '-')}</td>\n    <td>${esc(u.username||'-')}</td>\n    <td>${esc(groups||'-')}</td>\n    <td>${u.is_active ? 'вкл' : 'выкл'}</td>\n    <td>\n      <details>\n        <summary>Управление</summary>\n        <div style=\"margin-top:10px;display:flex;flex-direction:column;gap:12px\">\n          <div>\n            <div style=\"font-size:13px;color:#4b5563;margin-bottom:6px\">Группы пользователя</div>\n            ${groupsBlock}\n          </div>\n          <div style=\"padding-top:10px;border-top:1px solid #f3f4f6\">\n            <form method=\"GET\" action=\"${base}/webhook/admin-users\" style=\"display:inline\" onsubmit=\"return confirm('ВНИМАНИЕ: удалить пользователя ${esc(u.username||u.email)} из Authentik БЕЗВОЗВРАТНО?')\">\n              <input type=\"hidden\" name=\"tab\" value=\"users\">\n              <input type=\"hidden\" name=\"do\" value=\"1\">\n              <input type=\"hidden\" name=\"action\" value=\"delete_user\">\n              <input type=\"hidden\" name=\"user_pk\" value=\"${esc(u.pk)}\">\n              <button class=\"btn danger\">Удалить пользователя</button>\n            </form>\n          </div>\n        </div>\n      </details>\n    </td>\n  </tr>`;\n}).join('');\n\nconst shareRows = shares.map(s => {\n  const list = members.filter(m => m.share_id === s.id).map(m => `<li>${esc(m.email||m.user_id)} [${esc(m.role)}] \n    <form method=\"GET\" action=\"${base}/webhook/admin-users\" style=\"display:inline\" onsubmit=\"return confirm('Отозвать доступ?')\">\n      <input type=\"hidden\" name=\"tab\" value=\"shares\">\n      <input type=\"hidden\" name=\"do\" value=\"1\">\n      <input type=\"hidden\" name=\"action\" value=\"revoke_member\">\n      <input type=\"hidden\" name=\"share_id\" value=\"${esc(s.id)}\">\n      <input type=\"hidden\" name=\"member_user_id\" value=\"${esc(m.user_id)}\">\n      <button class=\"btn small\">Отозвать</button>\n    </form></li>`).join('') || '<li>нет участников</li>';\n  return `<tr><td>${esc(s.path)}</td><td>${esc(s.vault_name||'')}</td><td>${esc(s.owner_email)}</td><td>${esc(s.visibility)}</td><td><ul class=\"list\">${list}</ul></td></tr>`;\n}).join('');\n\nconst html = `<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>Админка - пользователи и доступы</title>\n<style>\nbody{font-family:system-ui;padding:40px;background:#f4f4f5}\n.card{background:#fff;padding:32px;border-radius:12px;max-width:1180px;margin:0 auto}\n.tabs{display:flex;gap:8px;margin:16px 0}\n.tab{padding:8px 14px;border:1px solid #d1d5db;border-radius:999px;text-decoration:none;color:#111}\n.tab.active{background:#111;color:#fff;border-color:#111}\ntable{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #e5e7eb;padding:8px 12px;text-align:left}\nth{background:#f9fafb}\n.btn{padding:6px 10px;border:1px solid #d1d5db;background:#fff;border-radius:8px;cursor:pointer;transition:all .15s ease}\n.btn:hover{background:#f9fafb}\n.btn.small{padding:4px 8px;font-size:12px}\n.btn.danger{background:#dc2626;color:#fff;border-color:#dc2626;font-weight:500}\n.btn.danger:hover{background:#b91c1c;border-color:#b91c1c}\n.list{margin:6px 0;padding-left:18px;display:flex;flex-direction:column;gap:6px}\n.note{color:#6b7280;font-size:13px}\n</style></head><body><div class=\"card\">\n<h1>Управление пользователями и доступом к папкам</h1>\n<p class=\"note\">Текущий админ: ${esc(sso.email)} (${esc(sso.role)})</p>\n<div class=\"tabs\">\n  <a class=\"tab ${tab==='users'?'active':''}\" href=\"${base}/webhook/admin-users?tab=users\">Пользователи Authentik</a>\n  <a class=\"tab ${tab==='shares'?'active':''}\" href=\"${base}/webhook/admin-users?tab=shares\">Доступ к папкам</a>\n  <a class=\"tab ${tab==='vaultwarden'?'active':''}\" href=\"${base}/webhook/admin-users?tab=vaultwarden\">Vaultwarden</a>\n</div>\n${tab==='users'? `<table><thead><tr><th>Email</th><th>Username</th><th>Группы</th><th>Статус</th><th>Действия</th></tr></thead><tbody>${userRows||'<tr><td colspan=\"5\">пусто</td></tr>'}</tbody></table>`:''}\n${tab==='shares'? `<table><thead><tr><th>Путь</th><th>Хранилище</th><th>Владелец</th><th>Видимость</th><th>Участники</th></tr></thead><tbody>${shareRows||'<tr><td colspan=\"5\">пусто</td></tr>'}</tbody></table>`:''}\n${tab==='vaultwarden'? `<table><thead><tr><th>Email</th><th>Имя</th><th>Доступ ко всем</th><th>Коллекции</th><th>Действия</th></tr></thead><tbody>${\n  vwUsers.length ? vwUsers.map(v => {\n    const email = v.email || v.userEmail || '';\n    const name  = v.name  || v.userName  || '';\n    const id    = v.id || v.organizationUserId || v.userId;\n    const accessAll = v.accessAll === true;\n    const userCols = Array.isArray(v.collections) ? v.collections : [];\n    let colsHtml = '';\n    if (accessAll) {\n      colsHtml = '<span class=\"note\">Все коллекции</span>';\n    } else if (userCols.length === 0) {\n      colsHtml = '<span class=\"note\">Нет доступа к коллекциям</span>';\n    } else {\n      colsHtml = '<ul style=\"margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px\">' + userCols.map(uc => {\n        const cid = uc.id || uc.collectionId || uc.collectionUuid || uc;\n        const ckey = String(cid);\n        let cobj = vwColMap[ckey];\n        if (!cobj && uc.organizationId && uc.id) {\n          cobj = vwColMap[String(uc.id)];\n        }\n        let cname = ckey;\n        if (cobj) {\n          let nm = cobj.name || cobj.collectionName || cobj.externalId;\n          if (nm && !isEnc(nm)) {\n            cname = nm;\n          } else {\n            cname = 'Коллекция ' + ckey.slice(-6).toUpperCase();\n          }\n        } else {\n          cname = 'Коллекция ' + ckey.slice(-6).toUpperCase();\n        }\n        return `<li>${esc(cname)} <form method=\"GET\" action=\"${base}/webhook/admin-users\" style=\"display:inline\" onsubmit=\"return confirm('Убрать пользователя ${esc(email)} из коллекции ${esc(cname)}?')\">\n          <input type=\"hidden\" name=\"tab\" value=\"vaultwarden\">\n          <input type=\"hidden\" name=\"do\" value=\"1\">\n          <input type=\"hidden\" name=\"action\" value=\"revoke_vaultwarden_collection\">\n          <input type=\"hidden\" name=\"org_user_id\" value=\"${esc(id)}\">\n          <input type=\"hidden\" name=\"collection_id\" value=\"${esc(cid)}\">\n          <button class=\"btn small\">Убрать</button>\n        </form></li>`;\n      }).join('') + '</ul>';\n    }\n    return `<tr>\n      <td>${esc(email)}</td>\n      <td>${esc(name)}</td>\n      <td>${accessAll ? 'Да' : 'Нет'}</td>\n      <td>${colsHtml}</td>\n      <td>\n        <form method=\"GET\" action=\"${base}/webhook/admin-users\" style=\"display:inline\" onsubmit=\"return confirm('Отозвать доступ пользователя ${esc(email)} из организации Vaultwarden полностью? Это действие необратимо.')\">\n          <input type=\"hidden\" name=\"tab\" value=\"vaultwarden\">\n          <input type=\"hidden\" name=\"do\" value=\"1\">\n          <input type=\"hidden\" name=\"action\" value=\"revoke_vaultwarden\">\n          <input type=\"hidden\" name=\"vw_user_id\" value=\"${esc(id)}\">\n          <input type=\"hidden\" name=\"vw_email\" value=\"${esc(email)}\">\n          <button class=\"btn danger\">Отозвать из организации</button>\n        </form>\n      </td>\n    </tr>`;\n  }).join('') : '<tr><td colspan=\"5\">Пользователи не найдены или организация не настроена</td></tr>'\n}</tbody></table>` : ''}\n<p class=\"note\"><a href=\"${base}/webhook/form\">← К форме доступов</a></p>\n</div></body></html>`;\nreturn { json: { html } };",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "a4142beb-e33a-5282-affa-503883907eec",
+      "name": "RespondPanel",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        -580
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 200,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "={{ $json.html }}"
+      }
+    },
+    {
+      "id": "1a365d14-d7ea-52aa-9359-5c2a147f1fcb",
+      "name": "RouteAction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        40
+      ],
+      "parameters": {
+        "jsCode": "const q = $json.query || {};\nconst actor = String(($('SSO').first().json.email) || '').replace(/'/g, '');\nconst tab = String(q.tab || 'users');\nconst action = String(q.action || '');\nconst user_pk = q.user_pk || '';\nconst group_id = q.group_id || '';\nconst share_id = q.share_id || '';\nconst member_user_id = q.member_user_id || '';\nconst vw_user_id = q.vw_user_id || '';\nconst vw_email = q.vw_email || '';\nconst org_user_id = q.org_user_id || q.vw_user_id || '';\nconst collection_id = q.collection_id || '';\nreturn { json: { tab, action, user_pk, group_id, share_id, member_user_id, vw_user_id, vw_email, org_user_id, collection_id, actor } };"
+      }
+    },
+    {
+      "id": "f1622289-ba76-5c13-92a0-460b11e18fdc",
+      "name": "ActAdd",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1200,
+        -60
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "70bd0fce-d52e-5a7d-a6fd-66bcd0e7c6d0",
+              "leftValue": "={{ $json.action === 'add_to_group' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "07085b32-a5a7-5bb0-a64f-6776bae8fe0d",
+      "name": "ActRem",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        40
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "96d813a6-73db-54a5-894a-70101d8fec22",
+              "leftValue": "={{ $json.action === 'remove_from_group' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "b7e278f2-5316-5f5c-9379-099d0c9f7004",
+      "name": "ActDel",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1680,
+        140
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "df8489f6-ccfb-546e-b445-ca92502717f2",
+              "leftValue": "={{ $json.action === 'delete_user' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "5fef606f-dd42-590a-95d0-f93da55d95a8",
+      "name": "ActRev",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1920,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "3ba45c5c-6b1c-57d0-82d2-db5fe918d314",
+              "leftValue": "={{ $json.action === 'revoke_member' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "f6dc9d5b-cd83-5193-905a-709278b28379",
+      "name": "ActRevVW",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2160,
+        340
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cb23eb88-d365-52ab-8307-4854785847c3",
+              "leftValue": "={{ $json.action === 'revoke_vaultwarden' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "8214fc23-6cba-5c58-a5ea-129aa5c66d15",
+      "name": "ActRevVWCol",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2400,
+        440
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "3da2186e-f5d7-5f94-bf19-65f03ac06964",
+              "leftValue": "={{ $json.action === 'revoke_vaultwarden_collection' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "dc2edce4-7d82-55ae-b068-a1cf204dccdd",
+      "name": "VWTokenAdmAct",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2160,
+        460
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://vaultwarden/identity/connect/token",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": []
+        },
+        "contentType": "form-urlencoded",
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "name": "client_id",
+              "value": "={{ $env.VAULTWARDEN_API_CLIENT_ID }}"
+            },
+            {
+              "name": "client_secret",
+              "value": "={{ $env.VAULTWARDEN_API_CLIENT_SECRET }}"
+            },
+            {
+              "name": "scope",
+              "value": "api"
+            },
+            {
+              "name": "device_identifier",
+              "value": "9d1a2b3c-aaaa-bbbb-cccc-123456789abc"
+            },
+            {
+              "name": "device_name",
+              "value": "lab-n8n-admin"
+            },
+            {
+              "name": "device_type",
+              "value": "API"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c0edb048-e202-531d-9688-75d62be9ac65",
+      "name": "VWTokenOutAct",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        460
+      ],
+      "parameters": {
+        "jsCode": "const r = $json || {};\nconst token = r.access_token || r.accessToken || '';\nif (!token) throw new Error('vw: no access_token');\nreturn { json: { vwToken: token } };"
+      }
+    },
+    {
+      "id": "f3049c0c-c34a-5e98-9f4f-0f762abc1b3e",
+      "name": "VWSyncAdmAct",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2520,
+        460
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://vaultwarden/api/sync",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOutAct').first().json.vwToken }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a9180a94-2f3c-59cf-b24d-cc0cfdf9e0ef",
+      "name": "VWGetOrgAdmAct",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2700,
+        460
+      ],
+      "parameters": {
+        "jsCode": "const sync = $json || {};\nlet orgId = null;\n\n// 1) profile.organizations (чаще всего у client_credentials)\nif (Array.isArray(sync.profile?.organizations) && sync.profile.organizations.length) {\n  const o = sync.profile.organizations[0];\n  orgId = o.id || o.organizationId;\n}\n\n// 2) корневой organizations (на всякий случай)\nif (!orgId && Array.isArray(sync.organizations) && sync.organizations.length) {\n  const o = sync.organizations[0];\n  orgId = o.id || o.organizationId;\n}\n\n// 3) из collections\nif (!orgId && Array.isArray(sync.collections)) {\n  const c = sync.collections.find(x => x && x.organizationId);\n  if (c) orgId = c.organizationId;\n}\n\n// 4) из ciphers\nif (!orgId && Array.isArray(sync.ciphers)) {\n  const c = sync.ciphers.find(x => x && x.organizationId);\n  if (c) orgId = c.organizationId;\n}\n\nif (!orgId) throw new Error('vw: no orgId found in /api/sync');\nreturn { json: { orgId } };"
+      }
+    },
+    {
+      "id": "e7c0a9fd-365e-5ebd-91eb-3cfafbd83f78",
+      "name": "VWTokenAdmActCol",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2400,
+        560
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://vaultwarden/identity/connect/token",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": []
+        },
+        "contentType": "form-urlencoded",
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "name": "client_id",
+              "value": "={{ $env.VAULTWARDEN_API_CLIENT_ID }}"
+            },
+            {
+              "name": "client_secret",
+              "value": "={{ $env.VAULTWARDEN_API_CLIENT_SECRET }}"
+            },
+            {
+              "name": "scope",
+              "value": "api"
+            },
+            {
+              "name": "device_identifier",
+              "value": "9d1a2b3c-aaaa-bbbb-cccc-123456789abc"
+            },
+            {
+              "name": "device_name",
+              "value": "lab-n8n-admin"
+            },
+            {
+              "name": "device_type",
+              "value": "API"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5dd5da98-8477-5442-bfcb-5a6db9f49ab9",
+      "name": "VWTokenOutActCol",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2580,
+        560
+      ],
+      "parameters": {
+        "jsCode": "const r = $json || {};\nconst token = r.access_token || r.accessToken || '';\nif (!token) throw new Error('vw: no access_token');\nreturn { json: { vwToken: token } };"
+      }
+    },
+    {
+      "id": "feb7e8f8-417c-523c-a6df-46da43195dee",
+      "name": "VWSyncAdmActCol",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2760,
+        560
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://vaultwarden/api/sync",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOutActCol').first().json.vwToken }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "8a3f4a3c-36fb-573d-a9db-181bcc6caf4f",
+      "name": "VWGetOrgAdmActCol",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2940,
+        560
+      ],
+      "parameters": {
+        "jsCode": "const sync = $json || {};\nlet orgId = null;\n\n// 1) profile.organizations (чаще всего у client_credentials)\nif (Array.isArray(sync.profile?.organizations) && sync.profile.organizations.length) {\n  const o = sync.profile.organizations[0];\n  orgId = o.id || o.organizationId;\n}\n\n// 2) корневой organizations (на всякий случай)\nif (!orgId && Array.isArray(sync.organizations) && sync.organizations.length) {\n  const o = sync.organizations[0];\n  orgId = o.id || o.organizationId;\n}\n\n// 3) из collections\nif (!orgId && Array.isArray(sync.collections)) {\n  const c = sync.collections.find(x => x && x.organizationId);\n  if (c) orgId = c.organizationId;\n}\n\n// 4) из ciphers\nif (!orgId && Array.isArray(sync.ciphers)) {\n  const c = sync.ciphers.find(x => x && x.organizationId);\n  if (c) orgId = c.organizationId;\n}\n\nif (!orgId) throw new Error('vw: no orgId found in /api/sync');\nreturn { json: { orgId } };"
+      }
+    },
+    {
+      "id": "283d35e1-2a9c-5b33-8319-c5d30706318f",
+      "name": "VWGetUserAct",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3120,
+        560
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://vaultwarden/api/organizations/{{ $('VWGetOrgAdmActCol').first().json.orgId }}/users/{{ $('RouteAction').first().json.org_user_id }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOutActCol').first().json.vwToken }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "0ffbe7d2-e95b-52f1-be19-a770cfcd15a7",
+      "name": "VWPrepColAct",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        560
+      ],
+      "parameters": {
+        "jsCode": "const orgId = $('VWGetOrgAdmActCol').first().json.orgId;\nconst user = $('VWGetUserAct').first().json || {};\nconst toRemove = String($('RouteAction').first().json.collection_id || '');\nlet cols = Array.isArray(user.collections) ? user.collections.slice() : [];\ncols = cols.filter(c => {\n  const cid = (typeof c === 'string') ? c : (c.id || c.collectionId);\n  return String(cid) !== toRemove;\n});\nconst body = {\n  type: user.type != null ? user.type : 2,\n  accessAll: false,\n  collections: cols\n};\nreturn { json: { orgId, org_user_id: $('RouteAction').first().json.org_user_id, vwPutBody: body } };\n"
+      }
+    },
+    {
+      "id": "c8552985-7761-5336-82c8-f9a5705ecf54",
+      "name": "VWPutCol",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3480,
+        560
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=http://vaultwarden/api/organizations/{{ $json.orgId }}/users/{{ $json.org_user_id }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOutActCol').first().json.vwToken }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.vwPutBody) }}"
+      }
+    },
+    {
+      "id": "a56ce6e4-cac7-5a99-ac83-c8c539af498e",
+      "name": "PrepAKAddBody",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        -60
+      ],
+      "parameters": {
+        "jsCode": "const pk = Number($('RouteAction').first().json.user_pk);\nreturn [{ json: { pk } }];"
+      }
+    },
+    {
+      "id": "44285891-829a-5291-ae8c-139b5c39abe0",
+      "name": "AKAddUser",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1620,
+        -60
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://authentik-server:9000/api/v3/core/groups/{{ $('RouteAction').first().json.group_id }}/add_user/",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}"
+      }
+    },
+    {
+      "id": "6c117e00-9b94-5cac-bfe4-a12f405f7706",
+      "name": "PrepAKRemBody",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        40
+      ],
+      "parameters": {
+        "jsCode": "const pk = Number($('RouteAction').first().json.user_pk);\nreturn [{ json: { pk } }];"
+      }
+    },
+    {
+      "id": "ed8e0532-ea81-56d9-aa28-aeff712cbcac",
+      "name": "AKRemUser",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1860,
+        40
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://authentik-server:9000/api/v3/core/groups/{{ $('RouteAction').first().json.group_id }}/remove_user/",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}"
+      }
+    },
+    {
+      "id": "9747c849-b986-5ebe-952d-ee259da63f87",
+      "name": "AKDelUser",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2100,
+        140
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "=http://authentik-server:9000/api/v3/core/users/{{ $('RouteAction').first().json.user_pk }}/",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ec5d932e-a7ff-5d85-b7f5-0ed38d4485c4",
+      "name": "RevokeShare",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2160,
+        240
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH revoke AS (\n  DELETE FROM share_members\n   WHERE '{{ $json.action }}' = 'revoke_member'\n     AND share_id = '{{ $json.share_id }}'::uuid\n     AND user_id = '{{ $json.member_user_id }}'::uuid\n  RETURNING user_id\n), clr_pending AS (\n  DELETE FROM access_requests\n   WHERE '{{ $json.action }}' = 'revoke_member'\n     AND resource_type = 'share'\n     AND resource_id = '{{ $json.share_id }}'\n     AND lower(requester_email) IN (\n       SELECT lower(email) FROM users WHERE id = '{{ $json.member_user_id }}'::uuid\n     )\n  RETURNING id\n)\nSELECT (SELECT count(*) FROM revoke) AS revoked, (SELECT count(*) FROM clr_pending) AS pending_cleared;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "dfde5768-1ddf-5c81-850e-ee54c8104121",
+      "name": "VWRevoke",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2880,
+        340
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "=http://vaultwarden/api/organizations/{{ $('VWGetOrgAdmAct').first().json.orgId }}/users/{{ $('RouteAction').first().json.vw_user_id }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOutAct').first().json.vwToken }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "20ff4b66-7641-51f0-ad52-27767626a3fb",
+      "name": "Audit",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2640,
+        80
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO access_audit(actor, action, target, detail)\nVALUES ('{{ $('RouteAction').first().json.actor }}', 'admin_users',\n        '{{ $('RouteAction').first().json.action }}',\n        '{{ JSON.stringify($('RouteAction').first().json) }}'::jsonb);",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "41e83a62-a4da-5052-af02-2129167aba53",
+      "name": "RespondOk",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        2880,
+        80
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 200,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>Админка</title><style>body{font-family:system-ui;padding:40px;background:#f4f4f5}.card{background:#fff;padding:32px;border-radius:12px;max-width:720px;margin:0 auto}a{color:#2563eb;text-decoration:none}</style></head><body><div class=\"card\"><p>Операция выполнена.</p><p><a href=\"/webhook/admin-users\">← К админке</a></p></div></body></html>"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "SSO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SSO": {
+      "main": [
+        [
+          {
+            "node": "IsAdmin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsAdmin": {
+      "main": [
+        [
+          {
+            "node": "IsAction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RespondForbidden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondForbidden": {
+      "main": [
+        []
+      ]
+    },
+    "IsAction": {
+      "main": [
+        [
+          {
+            "node": "RouteAction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "FetchAKUsers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FetchAKUsers": {
+      "main": [
+        [
+          {
+            "node": "FetchAKGroups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FetchAKGroups": {
+      "main": [
+        [
+          {
+            "node": "LoadShares",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoadShares": {
+      "main": [
+        [
+          {
+            "node": "LoadMembers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoadMembers": {
+      "main": [
+        [
+          {
+            "node": "AggBeforeVW",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AggBeforeVW": {
+      "main": [
+        [
+          {
+            "node": "VWTokenAdm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWTokenAdm": {
+      "main": [
+        [
+          {
+            "node": "VWTokenOut",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWTokenOut": {
+      "main": [
+        [
+          {
+            "node": "VWSyncAdm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWSyncAdm": {
+      "main": [
+        [
+          {
+            "node": "VWGetOrgAdm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWGetOrgAdm": {
+      "main": [
+        [
+          {
+            "node": "VWListUsers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWListUsers": {
+      "main": [
+        [
+          {
+            "node": "VWListColsAdm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWListColsAdm": {
+      "main": [
+        [
+          {
+            "node": "CatalogW7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CatalogW7": {
+      "main": [
+        [
+          {
+            "node": "Prepare",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare": {
+      "main": [
+        [
+          {
+            "node": "RenderAdmin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RenderAdmin": {
+      "main": [
+        [
+          {
+            "node": "RespondPanel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondPanel": {
+      "main": [
+        []
+      ]
+    },
+    "RouteAction": {
+      "main": [
+        [
+          {
+            "node": "ActAdd",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ActAdd": {
+      "main": [
+        [
+          {
+            "node": "PrepAKAddBody",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ActRem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ActRem": {
+      "main": [
+        [
+          {
+            "node": "PrepAKRemBody",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ActDel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ActDel": {
+      "main": [
+        [
+          {
+            "node": "AKDelUser",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ActRev",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ActRev": {
+      "main": [
+        [
+          {
+            "node": "RevokeShare",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ActRevVW",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "ActRevVWCol",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ActRevVW": {
+      "main": [
+        [
+          {
+            "node": "VWTokenAdmAct",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "ActRevVWCol": {
+      "main": [
+        [
+          {
+            "node": "VWTokenAdmActCol",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "VWTokenAdmAct": {
+      "main": [
+        [
+          {
+            "node": "VWTokenOutAct",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWTokenOutAct": {
+      "main": [
+        [
+          {
+            "node": "VWSyncAdmAct",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWSyncAdmAct": {
+      "main": [
+        [
+          {
+            "node": "VWGetOrgAdmAct",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWGetOrgAdmAct": {
+      "main": [
+        [
+          {
+            "node": "VWRevoke",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWTokenAdmActCol": {
+      "main": [
+        [
+          {
+            "node": "VWTokenOutActCol",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWTokenOutActCol": {
+      "main": [
+        [
+          {
+            "node": "VWSyncAdmActCol",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWSyncAdmActCol": {
+      "main": [
+        [
+          {
+            "node": "VWGetOrgAdmActCol",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWGetOrgAdmActCol": {
+      "main": [
+        [
+          {
+            "node": "VWGetUserAct",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWGetUserAct": {
+      "main": [
+        [
+          {
+            "node": "VWPrepColAct",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWPrepColAct": {
+      "main": [
+        [
+          {
+            "node": "VWPutCol",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWPutCol": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PrepAKAddBody": {
+      "main": [
+        [
+          {
+            "node": "AKAddUser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AKAddUser": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PrepAKRemBody": {
+      "main": [
+        [
+          {
+            "node": "AKRemUser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AKRemUser": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AKDelUser": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RevokeShare": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWRevoke": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit": {
+      "main": [
+        [
+          {
+            "node": "RespondOk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondOk": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": [],
+  "meta": {
+    "generated_by": "gen_workflows.py"
+  }
+}

@@ -1,0 +1,1 @@
+ALTER TABLE access_requests ADD COLUMN IF NOT EXISTS requester_authentik_groups jsonb;

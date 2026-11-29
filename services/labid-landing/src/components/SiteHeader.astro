@@ -1,0 +1,20 @@
+---
+const { site, lang } = Astro.props;
+---
+<header class="site-header" data-header>
+  <a class="brand" href="#top" aria-label={site.ui.brandLabel}>
+    <span class="brand-mark" aria-hidden="true"></span>
+    <span>{site.footer.shortName}</span>
+  </a>
+  <nav class="site-nav" aria-label={site.ui.navLabel}>
+    {site.navigation.map((item) => <a href={item.href}>{item.label}</a>)}
+  </nav>
+  <div class="header-actions">
+    <a class="header-contact" href="#contacts">{site.ui.headerContacts} <span aria-hidden="true">↗</span></a>
+    <nav class="lang-switch" aria-label={site.ui.langLabel}>
+      <a class:list={["lang-link", lang === "ru" && "is-active"]} href="/ru/" aria-current={lang === "ru" ? "true" : undefined} lang="ru">RU</a>
+      <span aria-hidden="true">/</span>
+      <a class:list={["lang-link", lang === "en" && "is-active"]} href="/en/" aria-current={lang === "en" ? "true" : undefined} lang="en">EN</a>
+    </nav>
+  </div>
+</header>

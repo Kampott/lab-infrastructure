@@ -1,0 +1,67 @@
+# Public URL of this headscale instance (TLS terminated by root caddy)
+server_url: https://${headscale__domain}
+listen_addr: 0.0.0.0:8080
+
+# Доверяем адресам Docker-bridge: caddy передаёт реальный IP клиента
+trusted_proxies:
+  - 172.16.0.0/12
+
+# SQLite database (stored in ./volumes/headscale)
+database:
+  type: sqlite
+  sqlite:
+    path: /var/lib/headscale/db.sqlite
+
+dns:
+  override_local_dns: false
+  nameservers:
+    global:
+      - 77.88.8.8
+      - 8.8.8.8
+  base_domain: labid.h
+
+# DERP is served by the dedicated derper container; its region lives in derp.yaml
+derp:
+  server:
+    enabled: false
+  # Keep Tailscale's DERP map as a fallback and for captive portal checks
+  urls:
+    - https://controlplane.tailscale.com/derpmap/default
+  paths:
+    - /etc/headscale/derp.yaml
+  auto_update_enabled: true
+  update_frequency: 24h
+
+noise:
+  private_key_path: /var/lib/headscale/noise_private.key
+
+prefixes:
+  v4: 100.64.0.0/10
+
+# Headplane редактирует ACL в UI только в режиме database
+policy:
+  mode: database
+
+# OIDC via authentik (provider slug "headscale"). Use the public issuer URL
+# in both local and production modes: local compose routes the domain through
+# Caddy and supplies its local CA; production routes it through Caddy with a
+# publicly trusted certificate. Headscale 0.29.3 discovers OIDC metadata from
+# this URL and uses the standard preferred_username claim for the username.
+oidc:
+  # Не переходить на ручное подтверждение: если сервер проверки подлинности
+  # ещё не готов при старте, сервер шифрованного соединения останавливается
+  # и пробует снова (restart: unless-stopped), пока единый вход не заработает.
+  only_start_if_oidc_is_available: true
+  issuer: "https://${authentik__domain}/application/o/headscale/"
+  client_id: "${headscale__oidc_client_id}"
+  client_secret: "${headscale__oidc_client_secret}"
+  scope:
+    - openid
+    - profile
+    - email
+    - groups
+  # Authorization is enforced by the authentik application policy. Keep
+  # Headscale group filtering unset to avoid duplicating that policy.
+  pkce:
+    enabled: true
+    method: S256

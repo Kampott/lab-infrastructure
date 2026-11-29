@@ -1,0 +1,56 @@
+---
+const { site } = Astro.props;
+const { projects } = site;
+---
+<section class="section projects-section" id="projects" aria-labelledby="projects-title">
+  <div class="shell projects-intro reveal">
+    <p class="eyebrow eyebrow-dark">{projects.eyebrow}</p>
+    <h2 id="projects-title">{projects.title}</h2>
+  </div>
+
+  <div class="shell project-scenes">
+    {projects.items.map((project) => (
+      <section class="project-scene" id={project.id} data-project-scene>
+        <div class="project-scene-sticky">
+          <article class="project-card" data-project-card>
+            <div class="project-copy reveal">
+              <span class="project-number" aria-hidden="true">{project.number}</span>
+              <p class="project-category">{project.category}</p>
+              <h3 class:list={["project-title", project.title.length > 16 && "project-title-long"]}>{project.title}</h3>
+              <p class="project-summary">{project.summary}</p>
+              <p class="project-description">{project.description}</p>
+              <ul class="fact-list" aria-label={site.ui.factsLabel}>
+                {project.facts.map((fact) => <li>{fact}</li>)}
+              </ul>
+              {(project.publications.length > 0 || project.code) && (
+                <div class="project-links">
+                  {project.publications.length > 0 && (
+                    <div class="project-publications">
+                      <span>{site.ui.publicationsLabel}</span>
+                      {project.publications.map((publication) => (
+                        <a href={publication.url} target="_blank" rel="noopener noreferrer">
+                          <span>{publication.label}</span><span class="publication-arrow" aria-hidden="true">↗</span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {project.code && (
+                    <div class="project-publications project-code">
+                      <span>{site.ui.codeLabel}</span>
+                      <a href={project.code} target="_blank" rel="noopener noreferrer">
+                        <span>{project.code.split('/').filter(Boolean).pop()}</span><span class="publication-arrow" aria-hidden="true">↗</span>
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            <div class="project-media">
+              <img src={project.media.src} alt={project.media.alt} loading="lazy" />
+            </div>
+          </article>
+        </div>
+      </section>
+    ))}
+  </div>
+</section>

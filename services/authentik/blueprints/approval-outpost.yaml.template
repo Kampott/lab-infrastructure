@@ -1,0 +1,57 @@
+---
+version: 1
+metadata:
+  name: lab-approve (Proxy outpost)
+  labels:
+    blueprints.goauthentik.io/description: Approve gate via Authentik proxy outpost
+
+entries:
+  - id: group-approvers
+    model: authentik_core.group
+    state: present
+    identifiers:
+      name: leader
+    attrs:
+      name: leader
+      is_superuser: false
+
+  - id: approve-provider
+    model: authentik_providers_proxy.proxyprovider
+    state: present
+    identifiers:
+      name: lab-approve-provider
+    attrs:
+      mode: proxy
+      external_host: https://${approve__domain}
+      internal_host: http://n8n:5678
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-explicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      cookie_domain: .${caddy__base_domain}
+      token_validity_seconds: 14400
+
+  - id: approve-outpost
+    model: authentik_outposts.outpost
+    state: present
+    identifiers:
+      name: lab-approve-outpost
+    attrs:
+      name: lab-approve-outpost
+      type: proxy
+      config:
+        authentik_host: http://authentik-server:9000
+        authentik_host_browser: https://${authentik__domain}
+        log_level: info
+        refresh_interval: minutes=5
+      providers: [!KeyOf approve-provider]
+
+  - id: approve-app
+    model: authentik_core.application
+    state: present
+    identifiers:
+      slug: lab-approve
+    attrs:
+      name: Lab-Approve
+      group: Lab-Approve
+      provider: !KeyOf approve-provider
+      launch_url: https://${approve__domain}
+      meta_hide: true

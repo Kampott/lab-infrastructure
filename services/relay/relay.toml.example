@@ -1,0 +1,28 @@
+[server]
+# Public URL used by clients; DOMAIN_BASE is interpolated during deploy
+url = "https://${RELAY_DOMAIN}"
+host = "0.0.0.0"
+port = 8080
+
+[metrics]
+port = 9090
+
+[logging]
+level = "info"
+format = "pretty"
+
+# Auth keys from control plane
+# Get these values from: curl https://cp.YOUR_DOMAIN/keys/public
+# If RELAY_PRIVATE_KEY is set in .env, the control plane uses a stable keypair.
+# Otherwise, it auto-generates one on each startup (check control-plane logs).
+[[auth]]
+key_id = "relay_cp_dev"
+public_key = "l3+P9bYsfi9KjtprF+rczJZ83pnXcY+NHkvzH6JK8JE="
+
+[store]
+type = "minio"
+bucket = "relay"
+endpoint = "http://minio:9000"
+access_key = "relay"
+secret_key = "change-me"
+prefix = ""

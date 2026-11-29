@@ -1,0 +1,22 @@
+---
+const { site } = Astro.props;
+const { metrics } = site;
+---
+<section class="section section-light metrics-section" aria-labelledby="metrics-title">
+  <div class="shell">
+    <div class="metrics-heading reveal-fade">
+      <p class="eyebrow eyebrow-dark">{metrics.eyebrow}</p>
+      <h2 id="metrics-title">{metrics.title}</h2>
+    </div>
+    <div class="metrics-grid reveal">
+      {metrics.items.map((item) => (
+        <article class="metric">
+          <span class="metric-method">{item.method}</span>
+          <strong>{item.value}</strong>
+          <p>{item.label}</p>
+          <span class="metric-note">{item.note}</span>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>

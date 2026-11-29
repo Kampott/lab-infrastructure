@@ -1,0 +1,8 @@
+[submodule "selfhosted-test"]
+	path = selfhosted-test
+	url = https://github.com/shnikita-cr/selfhosted-test
+	branch = main
+[submodule "services/labid-landing"]
+	path = services/labid-landing
+	url = https://github.com/shnikita-cr/labid-landing
+	branch = main

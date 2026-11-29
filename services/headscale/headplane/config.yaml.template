@@ -1,0 +1,18 @@
+server:
+  host: "0.0.0.0"
+  port: 3000
+  base_url: "https://${headscale__domain}"
+  cookie_secret: "${headplane__cookie_secret}"
+  cookie_secure: true
+  data_path: "/var/lib/headplane"
+headscale:
+  url: "http://headscale:8080"
+  api_key: "${headplane__api_key}"
+  config_path: "/etc/headscale/config.yaml"
+  public_url: "https://${headscale__domain}"
+oidc:
+  issuer: "https://${authentik__domain}/application/o/headplane/"
+  client_id: "headplane"
+  client_secret: "${headplane__oidc_client_secret}"
+  use_pkce: true
+  scope: "openid email profile"

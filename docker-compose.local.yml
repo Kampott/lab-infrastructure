@@ -1,0 +1,59 @@
+# Локальная разработка на localtest.me: внутренний корневой сертификат
+# caddy и разрешение поддоменов через host-gateway.
+#
+# Compose подключает этот файл автоматически при обычном `docker compose up`.
+# В проде и в интеграционной проверке оверлей не участвует: конфиг
+# собирается явно из docker-compose.yml.
+# На публичном сервере сертификаты Let's Encrypt доверяются системными
+# корневыми центрами, а домены разрешаются публично — примочки не нужны.
+services:
+  headplane:
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/caddy-local/root.crt
+    extra_hosts:
+      - "${authentik__domain}:host-gateway"
+      - "${headscale__domain}:host-gateway"
+    volumes:
+      - ./volumes/caddy-data/caddy/pki/authorities/local:/etc/ssl/certs/caddy-local:ro
+    depends_on:
+      caddy: { condition: service_healthy }
+  headscale:
+    # ponytail: SSL_CERT_FILE заменяет системные корни; подходит, пока весь
+    # исходящий TLS идёт в локальный caddy. Если headscale начнёт обращаться
+    # к общедоступным службам — объедините корень caddy в полный пакет.
+    environment:
+      SSL_CERT_FILE: /etc/ssl/certs/caddy-local/root.crt
+    extra_hosts:
+      - "${authentik__domain}:host-gateway"
+      - "${headscale__domain}:host-gateway"
+    volumes:
+      - ./volumes/caddy-data/caddy/pki/authorities/local:/etc/ssl/certs/caddy-local:ro
+    # caddy генерирует локальный CA при загрузке конфига, то есть до того, как
+    # поднимется его admin API. Монтируется каталог, а не файл: docker создаёт
+    # каталог на месте отсутствующего файла, и headscale стартует раньше
+    # сертификата. Порядок запуска решает эту гонку.
+    depends_on:
+      caddy: { condition: service_healthy }
+  authentik_proxy:
+    extra_hosts:
+      - "${authentik__domain}:host-gateway"
+    volumes:
+      - ./config/certs/caddy-local-ca.pem:/etc/ssl/certs/ca-certificates.crt:ro
+    depends_on:
+      caddy: { condition: service_healthy }
+  vaultwarden:
+    # vaultwarden — rustls поверх rustls-native-certs: корни берутся из
+    # SSL_CERT_FILE/SSL_CERT_DIR, значение — список каталогов через двоеточие.
+    # Первый каталог системный (публичные корни остаются доверенными), второй
+    # с корнем локального caddy. Своего способа принять сертификат у caddy
+    # у vaultwarden нет, SSL_CERT_FILE в отличие от headscale заменял бы всю
+    # цепочку и ломал бы исходящие запросы в интернет (иконки сайтов).
+    #
+    # depends_on: caddy здесь не нужен и невозможен: caddy и так ждёт
+    # vaultwarden, получился бы цикл. Монтируется каталог, поэтому гонки с
+    # сертификатом нет: корни читаются лениво, при первом обращении к
+    # authentik, то есть уже после старта caddy.
+    environment:
+      SSL_CERT_DIR: /etc/ssl/certs:/etc/ssl/certs/caddy-local
+    volumes:
+      - ./volumes/caddy-data/caddy/pki/authorities/local:/etc/ssl/certs/caddy-local:ro

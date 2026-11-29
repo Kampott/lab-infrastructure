@@ -1,0 +1,1240 @@
+{
+  "id": "b3f1a0c0-0004-4000-8000-000000000004",
+  "name": "W4-Provision",
+  "active": true,
+  "nodes": [
+    {
+      "id": "b3be2302-63c7-53db-96fc-f70cbc4519e4",
+      "name": "Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "41f1f503-8d9e-5d6b-bad3-c8720a00b49a",
+      "name": "Route",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const res = $json.resource || {};\nlet kind;\nif ($json.resource_type === 'share' || res.kind === 'folder') kind = 'C';\nelse if (res.category === 'B' && res.vaultwarden_collection_uuid) kind = 'B';\nelse if (res.authentik_group && !res.record_only) kind = 'A';\nelse kind = 'record_only';\nreturn { json: { ...$json, kind, res } };"
+      }
+    },
+    {
+      "id": "d98b07b1-6148-5819-b084-a8013a955435",
+      "name": "KindB",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "eb45aba7-04ca-53fe-a071-8414826560be",
+              "leftValue": "={{ $json.kind }}",
+              "rightValue": "B",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "23c10738-083b-5f92-80c9-0bf3714f9235",
+      "name": "KindA",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        480,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "9d5fe11f-f775-5bb6-8f01-1ad46ee2edd2",
+              "leftValue": "={{ $json.kind }}",
+              "rightValue": "A",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "c6cbba1d-7ebd-5da7-9e50-07f6e2e49a7f",
+      "name": "KindC",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        480,
+        -180
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "5c7591a8-4dec-53bd-8bf4-914219d8d44d",
+              "leftValue": "={{ $json.kind }}",
+              "rightValue": "C",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d9061913-055a-5232-ba65-f71ad75ce0df",
+      "name": "AddMember",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        720,
+        -180
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO share_members (id, share_id, user_id, role)\n      SELECT gen_random_uuid(), s.id, u.id, 'editor'\n      FROM shares s\n      JOIN users u ON lower(u.email) = lower('{{ $('Route').first().json.email }}')\n      WHERE s.id = '{{ $('Route').first().json.resource.id }}'::uuid\n      ON CONFLICT (share_id, user_id) DO UPDATE SET role = EXCLUDED.role\n      RETURNING user_id, role;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "c50eaf4c-c305-5280-8057-8a0d0c790413",
+      "name": "AddAudit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        -180
+      ],
+      "parameters": {
+        "jsCode": "const r = Array.isArray($json) ? ($json[0] || {}) : ($json || {});\n      const route = $('Route').first().json || {};\n      const share_id = route.resource && route.resource.id ? String(route.resource.id) : '';\n      if (!r.user_id) throw new Error('share: user not in users');\n      return { json: { audit: { action: 'share_member_added',\n      target: share_id,\n      detail: { by: route.email || 'system', user_id: r.user_id ? String(r.user_id) : '', role: r.role || 'editor' } } } };"
+      }
+    },
+    {
+      "id": "dce590d9-8485-5b60-8a38-c1e9200802eb",
+      "name": "VWToken",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        -500
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://vaultwarden/identity/connect/token",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": []
+        },
+        "contentType": "form-urlencoded",
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "name": "client_id",
+              "value": "={{ $env.VAULTWARDEN_API_CLIENT_ID }}"
+            },
+            {
+              "name": "client_secret",
+              "value": "={{ $env.VAULTWARDEN_API_CLIENT_SECRET }}"
+            },
+            {
+              "name": "scope",
+              "value": "api"
+            },
+            {
+              "name": "device_identifier",
+              "value": "9d1a2b3c-1111-2222-3333-444455556666"
+            },
+            {
+              "name": "device_name",
+              "value": "lab-n8n"
+            },
+            {
+              "name": "device_type",
+              "value": "API"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5eb93dc9-33d8-5cfc-b50c-e10c40e6a412",
+      "name": "VWTokenOut",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        -500
+      ],
+      "parameters": {
+        "jsCode": "return { json: { vwToken: $json.access_token || '' } };"
+      }
+    },
+    {
+      "id": "74a3fcf7-31af-5c7c-a862-586a497ba472",
+      "name": "VWSync",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1200,
+        -500
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://vaultwarden/api/sync",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOut').first().json.vwToken }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "48ce31fd-692e-572e-97bd-68f579151042",
+      "name": "VWBody",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        -500
+      ],
+      "parameters": {
+        "jsCode": "const sync = $('VWSync').first().json || {}N6V1;\nconst route = $('Route').first().json || {};\nconst cols = sync.collections || [];\nconst orgs = sync.organizations || [];\nconst orgId = (cols[0] && cols[0].organizationId) || (orgs[0] && orgs[0].id) || null;\nconst colId = route.res.vaultwarden_collection_uuid;\nif (!orgId || !colId) throw new Error('Vaultwarden: orgId/colId недоступны');\nreturn { json: { orgId, colId,\n  vwBody: { emails: [route.email], type: 2, groups: [],\n    collections: [{ id: colId, readOnly: false, hidePasswords: false, manage: false }] } } };"
+      }
+    },
+    {
+      "id": "201818d2-7173-5f78-9f04-14580ff8c3a0",
+      "name": "VWMembers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1560,
+        -500
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://vaultwarden/api/organizations/{{ $('VWBody').first().json.orgId }}/users?includeCollections=true",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOut').first().json.vwToken }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "85e2464f-4b51-59b8-8b40-825af739087a",
+      "name": "VWCheck",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        -500
+      ],
+      "parameters": {
+        "jsCode": "const route = $('Route').first().json || {};\nconst rows = $json.data || [];\nconst email = (route.email || '').toLowerCase();\nconst hit = rows.find(u => (u.email || '').toLowerCase() === email) || null;\nreturn { json: {\n  exists: !!hit,\n  memberId: hit ? hit.id : null,\n  atype: hit ? (hit.type || 2) : null,\n  status: hit ? (hit.status || null) : null,\n  collections: hit ? (hit.collections || []) : []\n} };"
+      }
+    },
+    {
+      "id": "0b692f9e-b7db-5e56-8ad8-74ab6f5bb31e",
+      "name": "IsMember",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1800,
+        -500
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "4899128e-d974-5d7d-95f0-75289229a7ac",
+              "leftValue": "={{ $json.exists }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "1844fa38-5e34-5ffa-9dd2-d59665ed8a38",
+      "name": "VWInvite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1980,
+        -620
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://vaultwarden/api/organizations/{{ $('VWBody').first().json.orgId }}/users/invite",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOut').first().json.vwToken }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('VWBody').first().json.vwBody) }}"
+      }
+    },
+    {
+      "id": "3a87c327-51da-50b2-b206-5158d566e0d9",
+      "name": "VWMemberBody",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        -320
+      ],
+      "parameters": {
+        "jsCode": "const col = $('VWBody').first().json.colId;\nconst check = $('VWCheck').first().json || {};\nif (!check.memberId) throw new Error('Vaultwarden: memberId недоступен');\nconst cur = Array.isArray(check.collections) ? check.collections : [];\nconst atype = check.atype || 2;\nconst confirmed = check.status === 2;\nconst out = cur.map(c => (typeof c === 'string')\n  ? { id: c, readOnly: false, hidePasswords: false, manage: false }\n  : { id: c.id, readOnly: !!c.readOnly, hidePasswords: !!c.hidePasswords, manage: !!c.manage });\nconst ids = new Set(out.map(c => c.id));\nif (col && !ids.has(col)) out.push({ id: col, readOnly: false, hidePasswords: false, manage: false });\nreturn { json: { vwMemberBody: { type: atype, collections: out }, vwConfirmed: confirmed } };"
+      }
+    },
+    {
+      "id": "34398236-14a0-52e4-bce0-de8d137a58d7",
+      "name": "VWAddColl",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2160,
+        -320
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=http://vaultwarden/api/organizations/{{ $('VWBody').first().json.orgId }}/users/{{ $('VWCheck').first().json.memberId }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOut').first().json.vwToken }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('VWMemberBody').first().json.vwMemberBody) }}"
+      }
+    },
+    {
+      "id": "15577f62-14a3-5013-88cd-adec493ae3f8",
+      "name": "VWIsConfirmed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2340,
+        -320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "e918b702-683d-548b-9a67-32d08769fd86",
+              "leftValue": "={{ $('VWMemberBody').first().json.vwConfirmed }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "c484d10b-ef36-5f00-b07a-816ec84c9e5e",
+      "name": "VWNotifyTargets",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2520,
+        -180
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(json_agg(json_build_object(\n    'id', id, 'entity_type', entity_type, 'entity_id', entity_id, 'title', title\n  ) ORDER BY id), '[]'::json) AS targets\nFROM notify_targets\nWHERE active = true;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "de52e01a-69ea-52c8-8c7f-238cec3ded24",
+      "name": "VWConfirmMsg",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2700,
+        -180
+      ],
+      "parameters": {
+        "jsCode": "const route = $('Route').first().json || {};\nconst check = $('VWCheck').first().json || {};\nconst t = $input.first().json;\nif (!t || !t.id) return [{ json: { empty: true } }];\nconst vwUrl = 'https://vw.neuroai-lab.ru/#/organizations/984d6cd3-4e9e-4dbe-a7c1-b7e7537a3717/members';\nconst content = '⚠️ Требуется подтверждение в Vaultwarden\\n'\n  + 'Пользователь: ' + (route.email || '') + '\\n'\n  + 'Ресурс: ' + ((route.res || {}).name || '') + '\\n'\n  + 'Статус: ' + (check.status === 1 ? 'Accepted (ждёт подтверждения)' : 'Invited') + '\\n'\n  + 'Подтвердите участника в Vaultwarden, затем одобрите заявку повторно: ' + vwUrl;\nreturn [{ json: {\n  request_id: route.request_id,\n  target_id: t.id, entity_type: t.entity_type, entity_id: t.entity_id,\n  message: { entity_type: t.entity_type, entity_id: Number(t.entity_id), content, buttons: [] }\n} }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "1cc22b9a-6f40-5751-a4ad-992d960e1385",
+      "name": "VWHasTargets",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2880,
+        -180
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "a54e52f6-d10f-5fbd-b8e6-de6c0623a5a4",
+              "leftValue": "={{ !$json.empty }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "702846a6-7e84-5efb-bff7-c1bea5b6e1c0",
+      "name": "VWPachcaSend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3060,
+        -180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pachca.com/api/shared/v1/messages",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {
+          "retryOnFail": true,
+          "maxTries": 6,
+          "waitBetweenTries": 2000,
+          "backoff": "exponential"
+        },
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.PACHCA_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message: $json.message }) }}"
+      }
+    },
+    {
+      "id": "e9375647-94b0-5866-beea-989cf0be4b3e",
+      "name": "VWCollectIds",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3240,
+        -180
+      ],
+      "parameters": {
+        "jsCode": "const pickId = v => v && (v.id ? v : (v.data ? pickId(v.data) : (v.message ? pickId(v.message) : null)));\nconst ctx = $('BuildMsgs').all().map(i => i.json);\nreturn $input.all().map((s, i) => {\n  const c = ctx[i] || {};\n  const message_id = pickId(s.json)?.id;\n  if (!message_id) throw new Error('Pachca: сообщение не создано');\n  return { json: { request_id: c.request_id, target_id: c.target_id,\n                   entity_type: c.entity_type, entity_id: c.entity_id, message_id } };\n});",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "4969487a-e7d8-5822-8f58-58997f14d45d",
+      "name": "VWStoreMsgIds",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3420,
+        -180
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO notify_messages (request_id, target_id, entity_type, entity_id, message_id)\nVALUES ('{{ $json.request_id }}'::uuid, {{ $json.target_id }},\n        '{{ $json.entity_type }}', {{ $json.entity_id }}, {{ $json.message_id }})\nON CONFLICT (request_id, entity_type, entity_id) DO UPDATE\n   SET message_id = EXCLUDED.message_id, resolved = false, resolved_at = NULL;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "a227b1e0-8f82-51b7-b9aa-867ebe4311c2",
+      "name": "VWAudit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        -500
+      ],
+      "parameters": {
+        "jsCode": "const route = $('Route').first().json || {};\nconst existed = ($('VWCheck').first().json || {}).exists;\nreturn { json: { audit: {\n  action: existed ? 'grant_vw' : 'invite_vw',\n  target: route.res.credential_collection || route.res.name,\n  detail: { req: route.request_id, res: route.res.name, kind: route.kind, by: route.email } } } };"
+      }
+    },
+    {
+      "id": "7b807dcc-af11-5ec0-bcc5-73785420b2c5",
+      "name": "AuthGroup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        420
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://authentik-server:9000/api/v3/core/groups/?search={{ encodeURIComponent($json.res.authentik_group) }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b38ef6c7-0361-5b03-9b19-59e8bfced483",
+      "name": "AuthGroupOut",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        420
+      ],
+      "parameters": {
+        "jsCode": "const out = $('AuthGroup').first().json || $json || {};\nlet results = [];\nif (Array.isArray(out.results)) results = out.results;\nelse if (out.results && Array.isArray(out.results.results)) results = out.results.results;\nelse if (Array.isArray(out)) results = out;\nconst target = ($('Route').first().json || {}).res?.authentik_group || '';\nconst g = target ? (results.find(x => x && x.name === target) || results[0]) : results[0];\nif (!g || !g.pk) throw new Error('Authentik: группа не найдена' + (target ? ': ' + target : ''));\nreturn { json: { groupUuid: g.pk, groupName: g.name } };"
+      }
+    },
+    {
+      "id": "f21d86a2-ad4a-50d0-a69f-62a45b91b818",
+      "name": "AuthUser",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1200,
+        260
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://authentik-server:9000/api/v3/core/users/?search={{ encodeURIComponent($('Route').first().json.email || $('Route').first().json.username || '') }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "258426eb-d3c6-5e88-899e-74eedd7f1beb",
+      "name": "AuthUserOut",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const u = (($json.results || [])[0]) || null;\nif (!u) throw new Error('Authentik: пользователь не найден');\nreturn { json: { userPk: u.pk } };"
+      }
+    },
+    {
+      "id": "0ac67561-6c72-536f-9060-7a53acbc8aab",
+      "name": "AuthAddBody",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const u = $('AuthUserOut').first().json || {};\nreturn { json: { authBody: { pk: u.userPk } } };"
+      }
+    },
+    {
+      "id": "61476b0d-5df4-5ed1-b237-2b4b396576d5",
+      "name": "AuthAdd",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1920,
+        260
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://authentik-server:9000/api/v3/core/groups/{{ $('AuthGroupOut').first().json.groupUuid }}/add_user/",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('AuthAddBody').first().json.authBody) }}"
+      }
+    },
+    {
+      "id": "2a6109df-bb32-55f3-8815-c2cc1e4297fe",
+      "name": "AuthAudit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const route = $('Route').first().json || {};\nreturn { json: { audit: { action: 'add_user', target: route.res.authentik_group || route.res.name,\n  detail: { req: route.request_id, res: route.res.name, kind: route.kind, by: route.email } } } };"
+      }
+    },
+    {
+      "id": "316d7ca4-3a21-57b7-a6c8-f663f781bb2a",
+      "name": "RecordAudit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        620
+      ],
+      "parameters": {
+        "jsCode": "const route = $('Route').first().json || {};\nreturn { json: { audit: { action: 'record_only', target: route.res.name,\n  detail: { req: route.request_id, res: route.res.name, kind: route.kind, by: route.email } } } };"
+      }
+    },
+    {
+      "id": "20ff4b66-7641-51f0-ad52-27767626a3fb",
+      "name": "Audit",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3840,
+        -500
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO access_audit(actor, action, target, detail)\nVALUES ('{{ $json.audit.detail.by || 'system' }}', '{{ $json.audit.action }}',\n        '{{ $json.audit.target }}', '{{ JSON.stringify($json.audit.detail) }}'::jsonb)\nRETURNING id;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "f5e1e798-6093-5790-bddd-f9473eaed18c",
+      "name": "CompleteAuto",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3840,
+        -650
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE access_requests\nSET status = 'approved',\n    decided_at = COALESCE(decided_at, now()),\n    decided_by = COALESCE(decided_by, 'system')\nWHERE id = '{{ $('Route').first().json.request_id }}'::uuid\n  AND status = 'auto';",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Trigger": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "KindB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "KindB": {
+      "main": [
+        [
+          {
+            "node": "VWToken",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "KindA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "KindA": {
+      "main": [
+        [
+          {
+            "node": "AuthGroup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "KindC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "KindC": {
+      "main": [
+        [
+          {
+            "node": "AddMember",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RecordAudit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AddMember": {
+      "main": [
+        [
+          {
+            "node": "AddAudit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AddAudit": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "CompleteAuto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWToken": {
+      "main": [
+        [
+          {
+            "node": "VWTokenOut",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWTokenOut": {
+      "main": [
+        [
+          {
+            "node": "VWSync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWSync": {
+      "main": [
+        [
+          {
+            "node": "VWBody",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWBody": {
+      "main": [
+        [
+          {
+            "node": "VWMembers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWMembers": {
+      "main": [
+        [
+          {
+            "node": "VWCheck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWCheck": {
+      "main": [
+        [
+          {
+            "node": "IsMember",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsMember": {
+      "main": [
+        [
+          {
+            "node": "VWMemberBody",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "VWInvite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWInvite": {
+      "main": [
+        [
+          {
+            "node": "VWAudit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWMemberBody": {
+      "main": [
+        [
+          {
+            "node": "VWIsConfirmed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWAddColl": {
+      "main": [
+        [
+          {
+            "node": "VWAudit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWIsConfirmed": {
+      "main": [
+        [
+          {
+            "node": "VWAddColl",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "VWNotifyTargets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWNotifyTargets": {
+      "main": [
+        [
+          {
+            "node": "VWConfirmMsg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWConfirmMsg": {
+      "main": [
+        [
+          {
+            "node": "VWHasTargets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWHasTargets": {
+      "main": [
+        [
+          {
+            "node": "VWPachcaSend",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "VWAudit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWPachcaSend": {
+      "main": [
+        [
+          {
+            "node": "VWCollectIds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWCollectIds": {
+      "main": [
+        [
+          {
+            "node": "VWStoreMsgIds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWStoreMsgIds": {
+      "main": [
+        [
+          {
+            "node": "VWAudit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWAudit": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "CompleteAuto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthGroup": {
+      "main": [
+        [
+          {
+            "node": "AuthGroupOut",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthGroupOut": {
+      "main": [
+        [
+          {
+            "node": "AuthUser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthUser": {
+      "main": [
+        [
+          {
+            "node": "AuthUserOut",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthUserOut": {
+      "main": [
+        [
+          {
+            "node": "AuthAddBody",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthAddBody": {
+      "main": [
+        [
+          {
+            "node": "AuthAdd",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthAdd": {
+      "main": [
+        [
+          {
+            "node": "AuthAudit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthAudit": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "CompleteAuto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RecordAudit": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "CompleteAuto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit": {
+      "main": [
+        []
+      ]
+    },
+    "CompleteAuto": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": [],
+  "meta": {
+    "generated_by": "gen_workflows.py"
+  }
+}

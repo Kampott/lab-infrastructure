@@ -1,0 +1,813 @@
+{
+  "id": "b3f1a0c0-0006-4000-8000-000000000006",
+  "name": "W6-Relay-Folders",
+  "active": true,
+  "nodes": [
+    {
+      "id": "0b0634fc-ff72-5b14-943b-635717e824d5",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET,POST",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "7fcfa8c1-9d66-5633-aafa-5ffdf48bb67d",
+      "name": "SSO",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const h = $json.headers || {};\nconst fixMojibake = (s) => {\n  if (!s) return '';\n  try {\n    const bytes = Buffer.from(String(s), 'latin1');\n    const decoded = bytes.toString('utf8');\n    // если после декодирования появились \"кракозябры-заменители\" - вернуть оригинал\n    if (decoded.includes('�')) return String(s);\n    return decoded;\n  } catch (e) {\n    return String(s);\n  }\n};\nconst email = String(h['x-authentik-email'] || '').toLowerCase();\nconst uid = h['x-authentik-uid'] || '';\nconst username = h['x-authentik-username'] || '';\nconst display_name = fixMojibake(h['x-authentik-name']) || username || '';\nlet groups = h['x-authentik-groups'];\ngroups = Array.isArray(groups) ? groups\n  : typeof groups === 'string' ? groups.split(/[|,]/).map(s=>s.trim()).filter(Boolean) : [];\nconst role = groups.find(g=>g.startsWith('role-')) || '';\nif (!email || !uid) throw new Error('Missing SSO headers');\nreturn { json: { ...$json, email, uid, username, display_name, groups, role, ts: new Date().toISOString() } };"
+      }
+    },
+    {
+      "id": "9ec4c077-f710-520d-a46d-d877f70ea4e9",
+      "name": "CheckRelayUser",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower('{{ $('SSO').first().json.email }}')) AS has_user;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "73d6fa22-6e5b-58d3-8166-ee7b4cdb39dc",
+      "name": "HasRelayUser",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "d85338a0-1f96-5dc3-8673-39eab620e49a",
+              "leftValue": "={{ $json.has_user }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "ab7e68a4-1d21-5e7c-8ff6-96d99c7464bc",
+      "name": "RespondNoRelay",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        960,
+        -220
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 403,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "<html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Relay</title><style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif;padding:40px;background:#f4f4f5}.card{background:#fff;padding:32px;border-radius:12px;max-width:720px;margin:0 auto;box-shadow:0 1px 2px rgba(0,0,0,.04)}h1{margin:0 0 12px 0;font-size:22px}p{margin:0 0 16px 0;color:#374151}.note{color:#6b7280;font-size:14px}a{color:#2563eb;text-decoration:none}a:hover{text-decoration:underline}</style></head><body><div class=\"card\"><h1>Доступ к Relay-папкам</h1><p>Для доступа к списку relay-папок необходимо сначала запросить доступ к Obsidian Relay. После одобрения заявки вы сможете запрашивать доступ к отдельным папкам.</p><p><a href=\"/webhook/form\">Перейти к форме запроса доступа к Obsidian Relay →</a></p><p class=\"note\"><a href=\"/webhook/folder-catalog\">← Обновить страницу</a></p></div></body></html>"
+      }
+    },
+    {
+      "id": "9e6889f6-aca7-5deb-a72d-a79fc91cecc5",
+      "name": "HasObsGroup",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        720,
+        -120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "7098dddf-084e-56a0-a065-a4fd22c50f90",
+              "leftValue": "={{ ($('SSO').first().json.groups || []).includes('access-obsidian') }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "ab7e68a4-1d21-5e7c-8ff6-96d99c7464bc",
+      "name": "RespondNoRelay",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        960,
+        -220
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 403,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "<html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Relay</title><style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif;padding:40px;background:#f4f4f5}.card{background:#fff;padding:32px;border-radius:12px;max-width:720px;margin:0 auto;box-shadow:0 1px 2px rgba(0,0,0,.04)}h1{margin:0 0 12px 0;font-size:22px}p{margin:0 0 16px 0;color:#374151}.note{color:#6b7280;font-size:14px}a{color:#2563eb;text-decoration:none}a:hover{text-decoration:underline}</style></head><body><div class=\"card\"><h1>Доступ к Relay-папкам</h1><p>Для доступа к списку relay-папок необходимо сначала запросить доступ к Obsidian Relay. После одобрения заявки вы сможете запрашивать доступ к отдельным папкам.</p><p><a href=\"/webhook/form\">Перейти к форме запроса доступа к Obsidian Relay →</a></p><p class=\"note\"><a href=\"/webhook/folder-catalog\">← Обновить страницу</a></p></div></body></html>"
+      }
+    },
+    {
+      "id": "91a9a04c-75f3-57dc-b518-b37714f0c407",
+      "name": "IsReq",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "11d4bfe9-e076-5176-9671-c49f56b09a00",
+              "leftValue": "={{ Boolean(($('Webhook').first().json.query||{}).share_id || ($('Webhook').first().json.body||{}).share_id || $('Webhook').first().json.share_id) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "99e8f188-f32f-5c0a-9908-13967fb94842",
+      "name": "LoadShares",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1200,
+        -300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH me AS (\n  SELECT id FROM users WHERE lower(email) = lower('{{ $('SSO').first().json.email }}') LIMIT 1\n)\nSELECT s.id, s.path, s.vault_name, s.vault_id, s.visibility, u.email AS owner_email,\n       EXISTS (SELECT 1 FROM share_members m\n                 WHERE m.share_id = s.id AND m.user_id = (SELECT id FROM me)) AS is_member,\n       EXISTS (SELECT 1 FROM access_requests ar\n                 WHERE ar.requester_authentik_id = '{{ $('SSO').first().json.uid }}'\n                   AND ar.resource_id = s.id::text\n                   AND ar.status IN ('pending','pending_approval','pending_role')) AS is_pending\nFROM shares s\nJOIN users u ON u.id = s.owner_user_id\nWHERE s.kind = 'folder'\n  AND s.visibility IN ('public','protected','private')\nORDER BY s.vault_name NULLS LAST, s.path;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "f1ff409b-a15d-5415-a653-96753d8923ca",
+      "name": "RenderShares",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        -300
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst rows = $input.all().map(i => i.json).filter(r => r && r.id);\nconst esc = (s) => String(s ?? '').replace(/[&<>\"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;'}[c]));\nconst pw = 'evc-' + require('crypto').createHmac('sha256', $env.RELAY_PW_SECRET).update(String($('SSO').first().json.email || '').toLowerCase()).digest('hex').slice(0, 24);\nconst trs = rows.map(r => {\n  let st;\n  if (r.is_member) st = '<span class=\"ok\">уже есть доступ</span>';\n  else if (r.is_pending) st = '<span class=\"pending\">заявка на рассмотрении</span>';\n    else st = '<form method=\"GET\" action=\"' + base + '/webhook/folder-catalog\" style=\"display:inline\">'\n    + '<input type=\"hidden\" name=\"share_id\" value=\"' + esc(r.id) + '\"><button class=\"btn\">Запросить доступ</button></form>';\n  return '<tr><td>' + esc(r.path) + '</td><td>' + esc(r.vault_name || '') + '</td><td>' + esc(r.owner_email || '') + '</td><td>' + st + '</td></tr>';\n}).join('');\nconst html = `<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>Relay-папки</title>\n<style>\nbody{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif;padding:40px;background:#f4f4f5}\n.card{background:#fff;padding:32px;border-radius:12px;max-width:980px;margin:0 auto;box-shadow:0 1px 2px rgba(0,0,0,.04)}\nh1{margin:0 0 8px 0;font-size:22px}\nh2{margin:28px 0 12px 0;font-size:18px}\n.note{color:#6b7280;font-size:13px;margin:0 0 16px 0}\n.pw-box{display:flex;align-items:center;gap:10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;max-width:520px}\n.pw-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;word-break:break-all;flex:1}\n.pw-hidden{filter:blur(6px);-webkit-filter:blur(6px);user-select:none}\n.btn{padding:7px 12px;border:1px solid #d1d5db;background:#fff;border-radius:8px;cursor:pointer}\n.btn:hover{background:#f9fafb}\n.toggle{padding:7px 10px;border:1px solid #d1d5db;background:#fff;border-radius:8px;cursor:pointer;white-space:nowrap}\n.toggle:hover{background:#f9fafb}\ntable{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #e5e7eb;padding:8px 12px;text-align:left}\nth{background:#f9fafb;font-weight:600}\n.ok{color:#065f46}\n.pending{color:#92400e}\na{color:#2563eb;text-decoration:none}\na:hover{text-decoration:underline}\n</style></head><body><div class=\"card\">\n<h1>Relay-доступ к папкам</h1>\n<p class=\"note\">Сгенерированный пароль используется для подключения в EVC Relay.</p>\n<h2>Ваш relay-пароль</h2>\n<div class=\"pw-box\">\n  <span id=\"pw\" class=\"pw-text pw-hidden\">${esc(pw)}</span>\n  <button class=\"toggle\" type=\"button\" onclick=\"togglePw()\">Показать</button>\n</div>\n<script>\nfunction togglePw(){\n  const el = document.getElementById('pw');\n  const btn = event.currentTarget || event.target;\n  if(el.classList.contains('pw-hidden')){\n    el.classList.remove('pw-hidden');\n    btn.textContent = 'Скрыть';\n  }else{\n    el.classList.add('pw-hidden');\n    btn.textContent = 'Показать';\n  }\n}\n</script>\n<h2>Доступные relay-папки</h2>\n<table>\n  <thead><tr><th>Путь</th><th>Хранилище</th><th>Владелец</th><th>Статус</th></tr></thead>\n  <tbody>\n    ${trs || '<tr><td colspan=\"4\">Папок не найдено</td></tr>'}\n  </tbody>\n</table>\n<p class=\"note\"><a href=\"${base}/webhook/form\">← К форме доступов</a></p>\n</div></body></html>`;\nreturn { json: { html } };",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "754335d6-4ae1-5809-baca-2f76d3c9a73d",
+      "name": "RespondHTML",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        -300
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 200,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "={{ $json.html }}"
+      }
+    },
+    {
+      "id": "c36b5739-4540-5d3e-820a-91989cacf544",
+      "name": "Select",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const wh = $('Webhook').first().json || {};\nconst share_id = String(\n  wh.share_id ||\n  wh.body?.share_id ||\n  wh.query?.share_id ||\n  $json.share_id ||\n  $json.body?.share_id ||\n  $json.query?.share_id ||\n  ''\n).trim();\nif (!/^[0-9a-f-]{36}$/i.test(share_id)) throw new Error('W6: bad share_id');\nreturn { json: { share_id } };"
+      }
+    },
+    {
+      "id": "1835ba4c-d033-5378-b732-dfea6a963d24",
+      "name": "InsertPending",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1440,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (\n  INSERT INTO access_requests\n    (requester_email, requester_authentik_id, requester_name, requester_display_name,\n     request_type, resource_id, resource_type, resource_name, category, status,\n     approver_group, requester_authentik_groups)\n  SELECT\n    '{{ $('SSO').first().json.email }}',\n    '{{ $('SSO').first().json.uid }}',\n    '{{ $('SSO').first().json.username }}',\n    '{{ $('SSO').first().json.display_name }}',\n    'access', s.id::text, 'share', s.path, 'B', 'pending_approval', 'role-admin',\n    '{{ JSON.stringify($('SSO').first().json.groups || []) }}'::jsonb\n  FROM shares s\n  WHERE s.id = '{{ $('Select').first().json.share_id }}'::uuid\n    AND s.kind = 'folder'\n    AND s.visibility IN ('public','protected','private')\n    AND NOT EXISTS (\n      SELECT 1 FROM share_members m\n      JOIN users u2 ON u2.id = m.user_id\n      WHERE m.share_id = s.id AND lower(u2.email) = lower('{{ $('SSO').first().json.email }}'))\n    AND NOT EXISTS (\n      SELECT 1 FROM access_requests ar\n      WHERE ar.requester_authentik_id = '{{ $('SSO').first().json.uid }}'\n        AND ar.resource_id = s.id::text\n        AND ar.status IN ('pending','pending_approval','pending_role'))\n  ON CONFLICT (requester_authentik_id, resource_id)\n    WHERE status IN ('pending','pending_approval','pending_role') DO NOTHING\n  RETURNING id, requester_email, requester_name, requester_display_name, resource_name, true AS created\n)\nSELECT * FROM ins\nUNION ALL\nSELECT ar.id, ar.requester_email, ar.requester_name, ar.requester_display_name, ar.resource_name, false\nFROM access_requests ar\nWHERE ar.requester_authentik_id = '{{ $('SSO').first().json.uid }}'\n  AND ar.resource_id = lower('{{ $('Select').first().json.share_id }}')\n  AND ar.status IN ('pending','pending_approval','pending_role')\n  AND NOT EXISTS (SELECT 1 FROM ins)\nLIMIT 1;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "d01bef7f-3190-51f6-b39a-413a8872c3c7",
+      "name": "IsNewPending",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1680,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "0647ef48-7227-57ee-a21f-6da898d013cf",
+              "leftValue": "={{ $json.created }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "6c2e3480-09b7-58e0-a846-8acf65d47705",
+      "name": "LoadTargets",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1920,
+        220
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(json_agg(json_build_object(\n    'id', id, 'entity_type', entity_type, 'entity_id', entity_id, 'title', title\n  ) ORDER BY id), '[]'::json) AS targets\nFROM notify_targets\nWHERE active = true;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "7f5760db-7089-5c1b-beda-6982246d21fc",
+      "name": "BuildMsgs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        220
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst sso = $('SSO').first().json;\nconst r = $('InsertPending').first().json;\nconst list = $input.first().json.targets || [];\nif (!list.length) return [{ json: { empty: true } }];\nconst who = r.requester_display_name || r.requester_name || sso.display_name || '';\nconst content = `🔐 Заявка на доступ к папке obsidian-relay\nЗаявитель: ${who}\nРесурс: ${r.resource_name}`;\nconst buttons = [[\n  { text: 'Одобрить',  url: `${base}/webhook/decision?id=${r.id}&action=approve` },\n  { text: 'Отклонить', url: `${base}/webhook/decision?id=${r.id}&action=deny` }\n]];\nreturn list.map(t => ({ json: {\n  request_id: r.id, target_id: t.id, entity_type: t.entity_type, entity_id: t.entity_id,\n  message: { entity_type: t.entity_type, entity_id: Number(t.entity_id), content, buttons }\n} }));",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c85b50b2-92b8-57d9-85ab-9e5008557129",
+      "name": "HasTargets",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2400,
+        220
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "ca2acf4a-b7ed-5008-9132-71f9d446f61c",
+              "leftValue": "={{ !$json.empty }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "8df6781c-e25e-5a98-bfd7-65a7fffdc3e0",
+      "name": "PachcaSend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2640,
+        140
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pachca.com/api/shared/v1/messages",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.PACHCA_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message: $json.message }) }}"
+      }
+    },
+    {
+      "id": "0c77f53e-6531-54b8-bac4-ad51b216fb8b",
+      "name": "CollectIds",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        140
+      ],
+      "parameters": {
+        "jsCode": "const pickId = v => v && (v.id ? v : (v.data ? pickId(v.data) : (v.message ? pickId(v.message) : null)));\nconst ctx = $('BuildMsgs').all().map(i => i.json);\nreturn $input.all().map((s, i) => {\n  const c = ctx[i] || {};\n  const message_id = pickId(s.json)?.id;\n  if (!message_id) throw new Error('Pachca: сообщение не создано');\n  return { json: { request_id: c.request_id, target_id: c.target_id,\n                   entity_type: c.entity_type, entity_id: c.entity_id, message_id } };\n});",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "7dae070f-2333-5634-8d0a-4d8de38ab834",
+      "name": "StoreMsgIds",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3120,
+        140
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO notify_messages (request_id, target_id, entity_type, entity_id, message_id)\nVALUES ('{{ $json.request_id }}'::uuid, {{ $json.target_id }},\n        '{{ $json.entity_type }}', {{ $json.entity_id }}, {{ $json.message_id }})\nON CONFLICT (request_id, entity_type, entity_id) DO UPDATE\n   SET message_id = EXCLUDED.message_id, resolved = false, resolved_at = NULL;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "8ae24202-fe47-5960-b229-aebacc6fe9e0",
+      "name": "RespondSent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        3360,
+        140
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 200,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "<html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Relay</title><style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif;padding:40px;background:#f4f4f5}.card{background:#fff;padding:32px;border-radius:12px;max-width:720px;margin:0 auto;box-shadow:0 1px 2px rgba(0,0,0,.04)}h1{margin:0 0 12px 0;font-size:22px}p{margin:0 0 16px 0;color:#374151}.note{color:#6b7280;font-size:14px}a{color:#2563eb;text-decoration:none}a:hover{text-decoration:underline}</style></head><body><div class=\"card\"><h1>Доступ к Relay-папкам</h1><p>Заявка отправлена администратору.</p><p><a href=\"/webhook/form\">Перейти к форме запроса доступа к Obsidian Relay →</a></p><p class=\"note\"><a href=\"/webhook/folder-catalog\">← Обновить страницу</a></p></div></body></html>"
+      }
+    },
+    {
+      "id": "7a2568ba-a999-585e-9b3e-bc5deaf92923",
+      "name": "RespondNoTargets",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        2640,
+        340
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 200,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "<html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Relay</title><style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif;padding:40px;background:#f4f4f5}.card{background:#fff;padding:32px;border-radius:12px;max-width:720px;margin:0 auto;box-shadow:0 1px 2px rgba(0,0,0,.04)}h1{margin:0 0 12px 0;font-size:22px}p{margin:0 0 16px 0;color:#374151}.note{color:#6b7280;font-size:14px}a{color:#2563eb;text-decoration:none}a:hover{text-decoration:underline}</style></head><body><div class=\"card\"><h1>Доступ к Relay-папкам</h1><p>Заявка создана, но получатели уведомлений не настроены. Попросите админа открыть /webhook/settings.</p><p><a href=\"/webhook/form\">Перейти к форме запроса доступа к Obsidian Relay →</a></p><p class=\"note\"><a href=\"/webhook/folder-catalog\">← Обновить страницу</a></p></div></body></html>"
+      }
+    },
+    {
+      "id": "b661e31c-7593-5ee6-baae-29f3086338da",
+      "name": "RespondExists",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1920,
+        440
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 200,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "<html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Relay</title><style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif;padding:40px;background:#f4f4f5}.card{background:#fff;padding:32px;border-radius:12px;max-width:720px;margin:0 auto;box-shadow:0 1px 2px rgba(0,0,0,.04)}h1{margin:0 0 12px 0;font-size:22px}p{margin:0 0 16px 0;color:#374151}.note{color:#6b7280;font-size:14px}a{color:#2563eb;text-decoration:none}a:hover{text-decoration:underline}</style></head><body><div class=\"card\"><h1>Доступ к Relay-папкам</h1><p>Заявка уже на рассмотрении, доступ уже есть или папка недоступна.</p><p><a href=\"/webhook/form\">Перейти к форме запроса доступа к Obsidian Relay →</a></p><p class=\"note\"><a href=\"/webhook/folder-catalog\">← Обновить страницу</a></p></div></body></html>"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "SSO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SSO": {
+      "main": [
+        [
+          {
+            "node": "CheckRelayUser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CheckRelayUser": {
+      "main": [
+        [
+          {
+            "node": "HasRelayUser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HasRelayUser": {
+      "main": [
+        [
+          {
+            "node": "HasObsGroup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RespondNoRelay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondNoRelay": {
+      "main": [
+        []
+      ]
+    },
+    "HasObsGroup": {
+      "main": [
+        [
+          {
+            "node": "IsReq",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RespondNoRelay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsReq": {
+      "main": [
+        [
+          {
+            "node": "Select",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "LoadShares",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoadShares": {
+      "main": [
+        [
+          {
+            "node": "RenderShares",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RenderShares": {
+      "main": [
+        [
+          {
+            "node": "RespondHTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondHTML": {
+      "main": [
+        []
+      ]
+    },
+    "Select": {
+      "main": [
+        [
+          {
+            "node": "InsertPending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "InsertPending": {
+      "main": [
+        [
+          {
+            "node": "IsNewPending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsNewPending": {
+      "main": [
+        [
+          {
+            "node": "LoadTargets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RespondExists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoadTargets": {
+      "main": [
+        [
+          {
+            "node": "BuildMsgs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildMsgs": {
+      "main": [
+        [
+          {
+            "node": "HasTargets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HasTargets": {
+      "main": [
+        [
+          {
+            "node": "PachcaSend",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RespondNoTargets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PachcaSend": {
+      "main": [
+        [
+          {
+            "node": "CollectIds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CollectIds": {
+      "main": [
+        [
+          {
+            "node": "StoreMsgIds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "StoreMsgIds": {
+      "main": [
+        [
+          {
+            "node": "RespondSent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondSent": {
+      "main": [
+        []
+      ]
+    },
+    "RespondNoTargets": {
+      "main": [
+        []
+      ]
+    },
+    "RespondExists": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": [],
+  "meta": {
+    "generated_by": "gen_workflows.py"
+  }
+}

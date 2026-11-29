@@ -1,0 +1,87 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "relay-control-plane"
+version = "0.1.0"
+description = "Relay Control Plane Lite service"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0,<1.0",
+    "pydantic[email]>=2.7,<3.0",
+    "pydantic-settings>=2.14.2,<3.0",
+    "sqlalchemy>=2.0.25,<3.0",
+    "alembic>=1.12,<2.0",
+    "passlib[bcrypt]>=1.7.4,<2.0",
+    # passlib 1.7.4 (last release 2020, unmaintained) probes bcrypt's internal
+    # wrap-bug workaround at import time; bcrypt>=4.1 removed what that probe
+    # relies on, so any fresh install crashes bootstrap_admin_if_needed with
+    # "password cannot be longer than 72 bytes" on EVERY password, unrelated
+    # to actual length. Reproduced empirically on a clean OSS install
+    # (task 0bc89f80): `pip install .` (the Dockerfile's own install path,
+    # which does not use uv.lock) resolves bcrypt 5.0.0 today and the
+    # container never becomes healthy. Pin below the break until passlib is
+    # replaced or fixed upstream.
+    "bcrypt>=3.2,<4.1",
+    "PyJWT>=2.14.0,<3.0",
+    "cryptography>=50.0.0,<51.0",
+    "psycopg[binary]>=3.1,<4.0",
+    "uvicorn>=0.23,<1.0",
+    "slowapi>=0.1.9,<0.2.0",
+    "jinja2>=3.1.0,<4.0",
+    "python-multipart>=0.0.31,<0.1.0",
+    "authlib>=1.6.12,<2.0",
+    "httpx>=0.28.1,<0.29.0",
+    "pyotp>=2.9.0,<3.0",
+    "qrcode>=7.4,<8.0",
+    "pillow>=13.0.0,<14.0",
+    "prometheus-client>=0.20.0,<1.0",
+    "python-json-logger>=2.0.0,<5.0",
+    # CBOR Web Token (CWT) support for y-sweet relay-server — built manually via cbor2 (cwt lib unused, removed to allow cryptography>=46)
+    "cbor2>=5.6.0,<7.0",
+    # MinIO for asset storage
+    "minio>=7.2.0,<8.0",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest>=9.0.3,<10.0",
+    "httpx>=0.28,<0.29",
+]
+dev = [
+    "ruff>=0.17.1,<0.18.0",
+]
+
+[tool.setuptools]
+package-dir = {"" = "app"}
+
+[tool.setuptools.packages.find]
+where = ["app"]
+
+[tool.setuptools.package-data]
+"app" = [
+    "db/migrations/*.py",
+    "db/migrations/versions/*.py",
+    "db/migrations/script.py.mako",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E402", "F841"]  # Allow imports after sys.path manipulation and unused vars in tests
+"app/db/migrations/*" = ["F821"]  # Migration downgrade functions reference upgrade variables
+
+[tool.ruff.format]
+quote-style = "double"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+    "pytest-asyncio>=1.3.0",
+]

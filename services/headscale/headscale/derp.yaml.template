@@ -1,0 +1,16 @@
+# DERP map for Headscale: dedicated derper container behind Caddy.
+# Referenced via derp.paths in config.yaml.template.
+regions:
+  999:
+    regionid: 999
+    regioncode: lab-derper
+    regionname: Lab DERP
+    nodes:
+      - name: 999a
+        regionid: 999
+        hostname: dh.${caddy__base_domain}
+        ipv4: ${derper__ipv4}
+        # Caddy terminates public TLS on tcp/443
+        derpport: 443
+        # udp/8000 is published to the derper container (3478 is closed)
+        stunport: 8000

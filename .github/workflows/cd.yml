@@ -1,0 +1,74 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main, master, dev]
+  workflow_dispatch:
+
+# деплои выполняются строго по одному
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: 100.76.254.30
+
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            sudo chown -R "$(whoami)":"$(whoami)" /opt/lab-platform 2>/dev/null || chown -R "$(whoami)":"$(whoami)" /opt/lab-platform 2>/dev/null || true
+            cd /opt/lab-platform
+            git config --global --add safe.directory /opt/lab-platform || true
+            git fetch origin
+            git reset --hard origin/${{ github.ref_name }}
+            git config --global url."https://x-access-token:${{ secrets.SUBMODULE_TOKEN }}@github.com/shnikita-cr/".insteadOf "https://github.com/shnikita-cr/"
+            git submodule sync --recursive
+            git submodule update --init --recursive
+            cat << 'EOF' > .env
+            ${{ secrets.ENV_FILE }}
+            EOF
+            headplane_key=$(grep '^headplane__api_key=' .env | cut -d= -f2- | tr -d '\r"')
+            case "$headplane_key" in
+              hskey-api-*) ;;
+              *) echo "ERROR: headplane__api_key in the ENV_FILE secret must be a headscale API key (hskey-api-...)"; exit 1 ;;
+            esac
+            rm -f services/caddy/Caddyfile services/relay/relay.toml \
+              services/headscale/headscale/config.yaml services/headscale/headscale/derp.yaml \
+              services/headscale/headplane/config.yaml \
+              services/authentik/blueprints/headscale-oidc.yaml services/authentik/blueprints/headplane-oidc.yaml \
+              services/authentik/blueprints/branding.yaml services/authentik/blueprints/approval-outpost.yaml \
+              services/authentik/blueprints/vaultwarden-oidc.yaml services/authentik/blueprints/nas-oidc.yaml \
+              services/authentik/blueprints/nas-ldap.yaml services/authentik/blueprints/gitlab-oidc.yaml \
+              services/authentik/blueprints/clearml-oidc.yaml
+            bash scripts/render.sh
+            bash scripts/setup-volumes.sh
+            docker compose version >/dev/null 2>&1 || { echo "ERROR: docker compose v2 required on VM"; exit 1; }
+            docker compose -f docker-compose.yml config --quiet
+            docker compose -f docker-compose.yml up -d --build
+            # Отрендеренные файлы (Caddyfile, relay.toml, config.yaml и derp.yaml
+            # headscale, config.yaml headplane, blueprint'ы authentik) подключены как
+            # bind-mount, поэтому контейнеры нужно пересоздать: compose не трогает
+            # сервисы, описание которых не изменилось, а подключённый файл внутри
+            # работающего контейнера остаётся прежним. Без этого headscale
+            # продолжает работать со старым config.yaml (например, без секции
+            # oidc) и молча переходит на CLI-аутентификацию.
+            docker compose -f docker-compose.yml up -d --force-recreate caddy relay_server derper headscale headplane authentik_server authentik_worker
+            docker compose --env-file .env -f monitoring/docker-compose.yml config --quiet
+            docker compose --env-file .env -f monitoring/docker-compose.yml up -d
+            docker image prune -f

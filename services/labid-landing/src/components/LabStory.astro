@@ -1,0 +1,20 @@
+---
+const { site } = Astro.props;
+const { lab } = site;
+---
+<section class="section lab-section" id="lab" aria-labelledby="lab-title">
+  <div class="shell lab-layout reveal">
+    <div class="lab-copy">
+      <p class="eyebrow">{lab.eyebrow}</p>
+      <h2 id="lab-title">{lab.title}</h2>
+      <p>{lab.text}</p>
+    </div>
+    <div class="lab-gallery">
+      {lab.media.map((media, index) => (
+        <figure class:list={["lab-image", index === 0 ? "lab-image-primary" : "lab-image-secondary"]}>
+          <img src={media.src} alt={media.alt} loading="lazy" />
+        </figure>
+      ))}
+    </div>
+  </div>
+</section>

@@ -1,0 +1,212 @@
+# Creates the self-service registration (enrollment) flow and links it to the
+# login page, so "Register" appears on the authentication screen.
+# One prompt stage collects last name, first name, patronymic, email, username
+# and password; an expression policy assembles user.name from the name fields
+# before the user-write stage, so X-Authentik-Name (n8n/Pachca, LDAP) keeps
+# carrying the full name.
+version: 1
+metadata:
+  name: Enrollment flow v3
+  labels:
+    blueprints.goauthentik.io/description: Self-service registration flow, linked from the login page
+
+entries:
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Recovery flow
+      required: false
+  - identifiers:
+      slug: default-enrollment-flow
+    model: authentik_flows.flow
+    id: flow
+    attrs:
+      name: Default enrollment Flow
+      title: Добро пожаловать в Authentik!
+      designation: enrollment
+      authentication: require_unauthenticated
+  - id: prompt-field-last-name
+    model: authentik_stages_prompt.prompt
+    identifiers:
+      name: default-enrollment-field-last-name
+    attrs:
+      field_key: last_name
+      label: Фамилия
+      type: text
+      required: true
+      placeholder: Фамилия
+      placeholder_expression: false
+      order: 0
+  - id: prompt-field-first-name
+    model: authentik_stages_prompt.prompt
+    identifiers:
+      name: default-enrollment-field-first-name
+    attrs:
+      field_key: first_name
+      label: Имя
+      type: text
+      required: true
+      placeholder: Имя
+      placeholder_expression: false
+      order: 1
+  - id: prompt-field-patronymic
+    model: authentik_stages_prompt.prompt
+    identifiers:
+      name: default-enrollment-field-patronymic
+    attrs:
+      field_key: attributes.patronymic
+      label: Отчество
+      type: text
+      required: false
+      placeholder: Отчество
+      placeholder_expression: false
+      order: 2
+  - id: prompt-field-email
+    model: authentik_stages_prompt.prompt
+    identifiers:
+      name: default-enrollment-field-email
+    attrs:
+      field_key: email
+      label: Электронная почта
+      type: email
+      required: true
+      placeholder: Электронная почта
+      placeholder_expression: false
+      order: 3
+  - id: prompt-field-username
+    model: authentik_stages_prompt.prompt
+    identifiers:
+      name: default-enrollment-field-username
+    attrs:
+      field_key: username
+      label: Имя пользователя
+      type: username
+      required: true
+      placeholder: Имя пользователя
+      placeholder_expression: false
+      order: 4
+  - id: prompt-field-password
+    model: authentik_stages_prompt.prompt
+    identifiers:
+      name: default-enrollment-field-password
+    attrs:
+      field_key: password
+      label: Пароль
+      type: password
+      required: true
+      placeholder: Пароль
+      placeholder_expression: false
+      order: 5
+  - id: prompt-field-password-repeat
+    model: authentik_stages_prompt.prompt
+    identifiers:
+      name: default-enrollment-field-password-repeat
+    attrs:
+      field_key: password_repeat
+      label: Повтор пароля
+      type: password
+      required: true
+      placeholder: Повтор пароля
+      placeholder_expression: false
+      order: 6
+  # Format check for the username: the flow otherwise only gets authentik's
+  # built-in duplicate check; user_write never runs Django's model validators.
+  - id: default-enrollment-validate-username
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: default-enrollment-validate-username
+    attrs:
+      name: default-enrollment-validate-username
+      expression: |
+        pd = context.get("prompt_data") or {}
+        u = str(pd.get("username") or "")
+        ok = (2 <= len(u) <= 32 and u.isascii()
+              and all(c.isalnum() or c in "._-" for c in u)
+              and u[0].isalnum() and u[-1].isalnum())
+        if not ok:
+            ak_message("Username must be 2-32 characters: Latin letters, digits, dot, hyphen or underscore, starting and ending with a letter or digit.")
+            return False
+        return True
+  - identifiers:
+      name: default-enrollment-prompt-first
+    id: default-enrollment-prompt-first
+    model: authentik_stages_prompt.promptstage
+    attrs:
+      fields:
+        - !KeyOf prompt-field-last-name
+        - !KeyOf prompt-field-first-name
+        - !KeyOf prompt-field-patronymic
+        - !KeyOf prompt-field-email
+        - !KeyOf prompt-field-username
+        - !KeyOf prompt-field-password
+        - !KeyOf prompt-field-password-repeat
+      validation_policies:
+        - !KeyOf default-enrollment-validate-username
+  # Remove the legacy second prompt stage from previous blueprint revisions.
+  - identifiers:
+      name: default-enrollment-prompt-second
+    model: authentik_stages_prompt.promptstage
+    state: absent
+  - identifiers:
+      target: !KeyOf flow
+      stage: !Find [authentik_stages_prompt.promptstage, [name, default-enrollment-prompt-second]]
+      order: 11
+    model: authentik_flows.flowstagebinding
+    state: absent
+  - identifiers:
+      name: default-enrollment-compose-name
+    id: default-enrollment-compose-name
+    model: authentik_policies_expression.expressionpolicy
+    attrs:
+      name: default-enrollment-compose-name
+      expression: |
+        pd = context["flow_plan"].context.get("prompt_data") or {}
+        pd["name"] = " ".join(filter(None, (pd.get("first_name", ""), pd.get("attributes.patronymic", ""), pd.get("last_name", ""))))
+        return True
+  - identifiers:
+      name: default-enrollment-user-write
+    id: default-enrollment-user-write
+    model: authentik_stages_user_write.userwritestage
+    attrs:
+      name: default-enrollment-user-write
+      user_creation_mode: always_create
+      user_type: internal
+  - identifiers:
+      name: default-enrollment-user-login
+    id: default-enrollment-user-login
+    model: authentik_stages_user_login.userloginstage
+    attrs:
+      name: default-enrollment-user-login
+  - identifiers:
+      name: default-authentication-identification
+    id: default-authentication-identification
+    model: authentik_stages_identification.identificationstage
+    attrs:
+      user_fields:
+        - email
+        - username
+      enrollment_flow: !KeyOf flow
+      recovery_flow: !Find [authentik_flows.flow, [slug, default-recovery-flow]]
+  - identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf default-enrollment-prompt-first
+      order: 10
+    model: authentik_flows.flowstagebinding
+  - id: default-enrollment-user-write-binding
+    identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf default-enrollment-user-write
+      order: 20
+    model: authentik_flows.flowstagebinding
+  - identifiers:
+      target: !KeyOf default-enrollment-user-write-binding
+      policy: !KeyOf default-enrollment-compose-name
+      order: 0
+    model: authentik_policies.policybinding
+    attrs:
+      failure_result: true
+  - identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf default-enrollment-user-login
+      order: 100
+    model: authentik_flows.flowstagebinding

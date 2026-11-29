@@ -1,0 +1,27 @@
+---
+const { site } = Astro.props;
+const { hero } = site;
+---
+<section class="hero" id="top">
+  <div class="hero-glow hero-glow-a" aria-hidden="true"></div>
+  <div class="hero-glow hero-glow-b" aria-hidden="true"></div>
+  <div class="hero-grid" aria-hidden="true"></div>
+  <div class="shell hero-layout">
+    <div class="hero-copy">
+      <p class="eyebrow">{hero.eyebrow}</p>
+      <h1>{hero.title}</h1>
+      <p class="hero-lead">{hero.lead}</p>
+      <div class="hero-actions">
+        <a class="button button-primary" href={hero.primaryAction.href}>{hero.primaryAction.label}<span aria-hidden="true">↓</span></a>
+        <a class="button button-secondary" href={hero.secondaryAction.href}>{hero.secondaryAction.label}<span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+    <div class="hero-visual">
+      <div class="hero-accent" aria-hidden="true"></div>
+      <figure class="hero-frame">
+        <img src={hero.media.src} alt={hero.media.alt} width="1024" height="1280" fetchpriority="high" />
+      </figure>
+      <p class="hero-caption"><span>{hero.caption.number}</span> {hero.caption.text}</p>
+    </div>
+  </div>
+</section>

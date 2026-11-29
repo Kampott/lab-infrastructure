@@ -1,0 +1,151 @@
+{
+  email ${caddy__acme_email}
+  pki {
+    ca local {
+      intermediate_lifetime 8760h
+    }
+  }
+}
+
+${landing__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy landing:80
+}
+${authentik__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	handle_path /branding/* {
+		root * /branding
+		file_server
+	}
+	reverse_proxy authentik_server:9000
+}
+${vaultwarden__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy vaultwarden:80
+}
+${n8n__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy n8n:5678
+}
+${control_plane__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	handle /metrics* {
+		respond 404
+	}
+	reverse_proxy control_plane:8000 {
+		header_down Connection close
+	}
+}
+${relay__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	log
+	@token_in_query {
+		query token=*;
+		not path /doc/ws/* /d/*/ws/*
+	}
+	handle @token_in_query {
+		route {
+			request_header Authorization "Bearer {query.token}"
+			uri query -token
+			reverse_proxy relay_server:8080
+		}
+	}
+	handle {
+		reverse_proxy relay_server:8080
+	}
+}
+${headscale__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	handle /admin* {
+		reverse_proxy headplane:3000 {
+			header_up X-Real-IP {remote_host}
+			header_up True-Client-IP {remote_host}
+		}
+	}
+	handle {
+		reverse_proxy headscale:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up True-Client-IP {remote_host}
+		}
+	}
+}
+dh.${caddy__base_domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy https://derper:8080 {
+		flush_interval -1
+		header_up X-Real-IP {remote_host}
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}
+}
+${nas__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy https://${nas__upstream} {
+		header_up Host {upstream_hostport}
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}
+}
+${approve__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy authentik_proxy:9000
+}
+${gitlab__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy ${gitlab__upstream}
+}
+${clearml__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy ${clearml__upstream}
+}
+${s3__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy ${s3__upstream}
+}
+${s3__domain_panel} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy ${s3__upstream_panel}
+}
+${sftp__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy sftp_proxy:8000
+}
+
+${frt__domain} {
+	${caddy__tls_directive}
+	@insecure protocol http
+	redir @insecure https://{host}{uri} permanent
+	reverse_proxy ${frt__upstream}
+}

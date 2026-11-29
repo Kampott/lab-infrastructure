@@ -1,0 +1,477 @@
+{
+  "id": "b3f1a0c0-0005-4000-8000-000000000005",
+  "name": "W5-Settings",
+  "active": true,
+  "nodes": [
+    {
+      "id": "0b0634fc-ff72-5b14-943b-635717e824d5",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "7fcfa8c1-9d66-5633-aafa-5ffdf48bb67d",
+      "name": "SSO",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const h = $json.headers || {};\nconst fixMojibake = (s) => {\n  if (!s) return '';\n  try {\n    const bytes = Buffer.from(String(s), 'latin1');\n    const decoded = bytes.toString('utf8');\n    // если после декодирования появились \"кракозябры-заменители\" - вернуть оригинал\n    if (decoded.includes('�')) return String(s);\n    return decoded;\n  } catch (e) {\n    return String(s);\n  }\n};\nconst email = String(h['x-authentik-email'] || '').toLowerCase();\nconst uid = h['x-authentik-uid'] || '';\nconst username = h['x-authentik-username'] || '';\nconst display_name = fixMojibake(h['x-authentik-name']) || username || '';\nlet groups = h['x-authentik-groups'];\ngroups = Array.isArray(groups) ? groups\n  : typeof groups === 'string' ? groups.split(/[|,]/).map(s=>s.trim()).filter(Boolean) : [];\nconst role = groups.find(g=>g.startsWith('role-')) || '';\nif (!email || !uid) throw new Error('Missing SSO headers');\nreturn { json: { ...$json, email, uid, username, display_name, groups, role, ts: new Date().toISOString() } };"
+      }
+    },
+    {
+      "id": "d0407cf0-c6c9-5240-98b3-c18db028aa20",
+      "name": "IsAdmin",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "aafef48f-a088-58bd-897c-a71ed161b998",
+              "leftValue": "={{ ($json.groups || []).includes('role-admin') }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "e08bcdf2-e048-58ea-8fb9-74106cbcc14a",
+      "name": "RespondForbidden",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        720,
+        200
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 403,
+        "responseBody": "Доступ только для role-admin"
+      }
+    },
+    {
+      "id": "25322c76-a7dd-5909-8697-79828fb3a42e",
+      "name": "IsAction",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        720,
+        -320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "0769c744-b5b0-5b4d-85bf-d290ec55a9cc",
+              "leftValue": "={{ Boolean(($json.query||{}).do === '1' && ($json.query||{}).action) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "6c2e3480-09b7-58e0-a846-8acf65d47705",
+      "name": "LoadTargets",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        960,
+        -620
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(json_agg(json_build_object(\n    'id', id, 'entity_type', entity_type, 'entity_id', entity_id,\n    'title', title, 'active', active) ORDER BY active DESC, id), '[]'::json) AS targets\nFROM notify_targets;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "75bb9050-bb73-5a09-985f-f404a3f475b3",
+      "name": "FetchChats",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1140,
+        -620
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.pachca.com/api/shared/v1/chats",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.PACHCA_API_TOKEN }}"
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3fafab12-4a33-553d-8b2f-0c67212266e1",
+      "name": "FetchUsers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        -620
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.pachca.com/api/shared/v1/users",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.PACHCA_API_TOKEN }}"
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a615795e-72f7-5d3d-8ee2-44f83315a11f",
+      "name": "RenderSettings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        -620
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst pick = (o, keys) => { for (const k of keys) { if (o && Array.isArray(o[k])) return o[k]; } return []; };\nconst chats = pick($('FetchChats').first()?.json || {}, ['data','chats','results']);\nconst users = pick($('FetchUsers').first()?.json || {}, ['data','users','results']);\nconst esc = s => String(s == null ? '' : s).replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\nconst chatOpts = chats.filter(c => c && c.id).map(c =>\n  `<option value=\"discussion:${c.id}\" data-t=\"${esc(c.name || c.id)}\">${esc(c.name || ('чат ' + c.id))}</option>`).join('');\nconst userOpts = users.filter(u => u && u.id).map(u => {\n  const nm = [u.first_name, u.last_name].filter(Boolean).join(' ') || u.nickname || u.email || ('user ' + u.id);\n  return `<option value=\"user:${u.id}\" data-t=\"${esc(nm)}\">${esc(nm)}</option>`;\n}).join('');\nconst rows = ($('LoadTargets').first().json.targets || []).filter(r => r && r.id);\nconst trs = rows.map(r => `<tr>\n  <td>${r.entity_type === 'user' ? 'личка' : 'чат'}</td>\n  <td>${r.entity_id}</td>\n  <td>${esc(r.title)}</td>\n  <td>${r.active ? 'вкл' : 'выкл'}</td>\n  <td>\n    <form method=\"GET\" action=\"${base}/webhook/settings\" style=\"display:inline\">\n      <input type=\"hidden\" name=\"do\" value=\"1\">\n      <input type=\"hidden\" name=\"action\" value=\"toggle\"><input type=\"hidden\" name=\"id\" value=\"${r.id}\">\n      <button>${r.active ? 'Отключить' : 'Включить'}</button></form>\n    <form method=\"GET\" action=\"${base}/webhook/settings\" style=\"display:inline\" onsubmit=\"return confirm('Удалить?')\">\n      <input type=\"hidden\" name=\"do\" value=\"1\">\n      <input type=\"hidden\" name=\"action\" value=\"delete\"><input type=\"hidden\" name=\"id\" value=\"${r.id}\">\n      <button>Удалить</button></form>\n  </td></tr>`).join('');\nconst html = `<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>Уведомления</title>\n<style>\nbody{font-family:system-ui;padding:40px;background:#f4f4f5}\n.card{background:#fff;padding:32px;border-radius:12px;max-width:760px;margin:0 auto}\ntable{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #e5e7eb;padding:6px 10px;text-align:left}\nselect{display:block;margin:8px 0;padding:8px;width:100%}button{padding:8px 12px}\n.note{color:#6b7280;font-size:13px}\n</style></head><body><div class=\"card\">\n<h1>Получатели уведомлений</h1>\n<p class=\"note\">Сюда уходят заявки на роль и на доступ. Пустой список = уведомления не отправляются.</p>\n<table><tr><th>Тип</th><th>ID</th><th>Метка</th><th>Статус</th><th></th></tr>\n${trs || '<tr><td colspan=\"5\">пусто</td></tr>'}</table>\n<h2>Добавить</h2>\n<form method=\"GET\" action=\"${base}/webhook/settings\">\n  <input type=\"hidden\" name=\"do\" value=\"1\">\n  <input type=\"hidden\" name=\"action\" value=\"add\"><input type=\"hidden\" name=\"title\" id=\"w5title\">\n  <select name=\"target\" required onchange=\"document.getElementById('w5title').value=this.options[this.selectedIndex].getAttribute('data-t')||''\">\n    <option value=\"\" disabled selected>Выберите чат или пользователя</option>\n    <optgroup label=\"Чаты\">${chatOpts}</optgroup>\n    <optgroup label=\"Личные сообщения\">${userOpts}</optgroup>\n  </select>\n  <button type=\"submit\">Добавить</button>\n</form>\n<p class=\"note\"><a href=\"${base}/webhook/form\">← К форме доступов</a></p>\n</div></body></html>`;\nreturn { json: { html } };",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "2da70902-7440-579f-aaf6-6e6a5acce0a3",
+      "name": "RespondSettings",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        -620
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 200,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "={{ $json.html }}"
+      }
+    },
+    {
+      "id": "1a365d14-d7ea-52aa-9359-5c2a147f1fcb",
+      "name": "RouteAction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        40
+      ],
+      "parameters": {
+        "jsCode": "const q = $json.query || {};\nconst raw = String(q.target || '');\nconst parts = raw.split(':');\nconst entity_type = parts[0] === 'user' ? 'user' : 'discussion';\nconst entity_id = Number(parts[1] || 0);\nconst actor = String(($('SSO').first().json.email) || '').replace(/'/g, '');\nconst id = Number(q.id || 0);\nconst title = String(q.title || '').replace(/'/g, '');\nreturn { json: { action: String(q.action || ''), entity_type, entity_id, actor, id, title } };"
+      }
+    },
+    {
+      "id": "281336f9-68ed-50c6-b2f1-7907b6c9d538",
+      "name": "Mutate",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1140,
+        40
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (\n  INSERT INTO notify_targets (entity_type, entity_id, title, active, created_by)\n  SELECT '{{ $json.entity_type }}', {{ $json.entity_id }}, '{{ $json.title }}', true, '{{ $json.actor }}'\n  WHERE '{{ $json.action }}' = 'add'\n  ON CONFLICT (entity_type, entity_id) DO UPDATE SET active = true, title = EXCLUDED.title\n  RETURNING id\n), del AS (\n  DELETE FROM notify_targets WHERE '{{ $json.action }}' = 'delete' AND id = {{ $json.id }}\n  RETURNING id\n), tog AS (\n  UPDATE notify_targets SET active = NOT active\n   WHERE '{{ $json.action }}' = 'toggle' AND id = {{ $json.id }}\n  RETURNING id\n)\nSELECT (SELECT count(*) FROM ins) AS added,\n       (SELECT count(*) FROM del) AS deleted,\n       (SELECT count(*) FROM tog) AS toggled;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "20ff4b66-7641-51f0-ad52-27767626a3fb",
+      "name": "Audit",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1320,
+        40
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO access_audit(actor, action, target, detail)\nVALUES ('{{ $('RouteAction').first().json.actor }}', 'notify_targets',\n        '{{ $('RouteAction').first().json.action }}',\n        '{{ JSON.stringify($('RouteAction').first().json) }}'::jsonb);",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "83dd55ab-59a7-5720-add1-b45253fef180",
+      "name": "RespondSaved",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1500,
+        40
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 200,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "={{ '<html lang=\"ru\"><head><meta charset=\"utf-8\"></head><body><p>Сохранено.</p><p><a href=\"/webhook/settings\">Назад к настройкам</a></p></body></html>' }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "SSO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SSO": {
+      "main": [
+        [
+          {
+            "node": "IsAdmin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsAdmin": {
+      "main": [
+        [
+          {
+            "node": "IsAction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RespondForbidden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondForbidden": {
+      "main": [
+        []
+      ]
+    },
+    "IsAction": {
+      "main": [
+        [
+          {
+            "node": "RouteAction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "LoadTargets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoadTargets": {
+      "main": [
+        [
+          {
+            "node": "FetchChats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FetchChats": {
+      "main": [
+        [
+          {
+            "node": "FetchUsers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FetchUsers": {
+      "main": [
+        [
+          {
+            "node": "RenderSettings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RenderSettings": {
+      "main": [
+        [
+          {
+            "node": "RespondSettings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondSettings": {
+      "main": [
+        []
+      ]
+    },
+    "RouteAction": {
+      "main": [
+        [
+          {
+            "node": "Mutate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mutate": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit": {
+      "main": [
+        [
+          {
+            "node": "RespondSaved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondSaved": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": [],
+  "meta": {
+    "generated_by": "gen_workflows.py"
+  }
+}

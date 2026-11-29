@@ -1,0 +1,76 @@
+name: lab-monitoring
+
+# Start the root stack first (it creates the shared lab-network and control_plane):
+#   docker compose up -d
+# Then the observability stack:
+#   docker compose --env-file ../.env -f monitoring/docker-compose.yml up -d
+#
+# grafana/prometheus/uptime_kuma join the external lab-network so prometheus can
+# scrape control_plane (alias "control_plane") and grafana reaches prometheus by name.
+
+services:
+  portainer:
+    image: portainer/portainer-ce:latest
+    container_name: portainer
+    command: ["-H", "unix:///var/run/docker.sock", "--base-url", "/portainer"]
+    restart: always
+    ports:
+      - "9000:9000"
+      - "9443:9443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+
+  grafana:
+    image: grafana/grafana:13.1.3
+    environment:
+      GF_SECURITY_ADMIN_USER: ${grafana__admin_user:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${grafana__admin_password:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./grafana/grafana.ini:/etc/grafana/grafana.ini:ro
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ../volumes/grafana-data:/var/lib/grafana
+    restart: unless-stopped
+    depends_on: { prometheus: { condition: service_healthy } }
+    ports:
+      - "3003:3000"
+    healthcheck: { test: ["CMD","wget","-q","--spider","http://localhost:3000/api/health"], interval: 15s, timeout: 5s, retries: 5, start_period: 20s }
+    networks: [lab-network]
+
+  prometheus:
+    image: prom/prometheus:v3.13.2
+    # ponytail: no depends_on control_plane - it lives in the root stack project; start that first
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../volumes/prometheus-data:/prometheus
+    command: ['--config.file=/etc/prometheus/prometheus.yml','--storage.tsdb.path=/prometheus','--storage.tsdb.retention.time=15d','--web.enable-lifecycle']
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    healthcheck: { test: ["CMD","wget","-q","--spider","http://localhost:9090/-/ready"], interval: 15s, timeout: 5s, retries: 5, start_period: 10s }
+    networks: [lab-network]
+
+  uptime_kuma:
+    image: louislam/uptime-kuma:2.5.5
+    container_name: uptime-kuma
+    restart: unless-stopped
+    # healthcheck уже встроен в образ (extra/healthcheck), дублировать не нужно
+    ports:
+      - "3001:3001"
+    volumes:
+      - ../volumes/uptime-kuma-data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      TZ: ${uptime_kuma__timezone:-Europe/Moscow}
+    networks: [lab-network]
+
+volumes:
+  portainer_data:
+
+networks:
+  lab-network:
+    external: true

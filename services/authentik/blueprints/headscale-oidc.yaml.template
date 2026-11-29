@@ -1,0 +1,115 @@
+# scripts/render.sh превращает этот файл в headscale-oidc.yaml (в git не попадает).
+# Создаёт поставщика OIDC и приложение для входа headscale через authentik.
+#
+# Доступ закрыт группой authentik "access-headscale" (членство выдаёт конвейер
+# рольгейта n8n) либо членством в группе суперпользователя authentik — так одна
+# неверно настроенная группа не запирает последнего администратора.
+version: 1
+metadata:
+  name: Headscale OIDC provider
+  labels:
+    blueprints.goauthentik.io/description: OIDC provider + application for headscale SSO
+
+entries:
+  # headscale переносит адрес из токена, только если в нём email_verified=true,
+  # а встроенное сопоставление области почты authentik с 2025.10 возвращает
+  # false, — поэтому у поставщика своё сопоставление.
+  - id: hs-scope-email
+    model: authentik_providers_oauth2.scopemapping
+    identifiers:
+      name: "Headscale email (verified)"
+    attrs:
+      scope_name: email
+      description: Email address with email_verified set to true
+      expression: |
+        return {
+            "email": request.user.email,
+            "email_verified": True,
+        }
+
+  # Та же группа, которую конвейер n8n выдаёт при одобрении (см.
+  # services/n8n/catalog.json, ресурс "headscale").
+  - id: hs-group
+    model: authentik_core.group
+    identifiers:
+      name: access-headscale
+
+  # authentik убрал столбец is_superuser из таблицы пользователей: теперь это
+  # свойство, которое сообщает о членстве в группе с признаком суперпользователя
+  # (из коробки — «authentik Admins»), поэтому выражение ниже пропускает любого
+  # администратора authentik без второго членства в группе.
+  - id: hs-policy-superuser
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: "Headscale SSO: group members or superusers"
+    attrs:
+      execution_logging: true
+      expression: |
+        return request.user.is_superuser or ak_is_group_member(request.user, name="access-headscale")
+
+  - id: provider-headscale
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers:
+      name: headscale
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: headscale
+      client_secret: ${headscale__oidc_client_secret}
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      redirect_uris:
+        - matching_mode: strict
+          url: https://${headscale__domain}/oidc/callback
+          redirect_uri_type: authorization
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+        - !KeyOf hs-scope-email
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, offline_access]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      include_claims_in_id_token: true
+      # token_validity_seconds исчез из модели поставщика в authentik 2026.8,
+      # а неизвестные атрибуты импортируются молча, поэтому срок жизни задают
+      # полем duration.
+      access_token_validity: "hours=8"
+
+  - id: app-headscale
+    model: authentik_core.application
+    identifiers:
+      slug: headscale
+    attrs:
+      name: Headscale
+      provider: !Find [authentik_providers_oauth2.oauth2provider, [name, headscale]]
+      launch_url: https://${headscale__domain}/
+      policy_engine_mode: any
+
+  # Пропуск определяют политики приложения, а не поставщика OAuth2: поставщик —
+  # не объект привязки политик и именно с ним говорит сторонний клиент. Режим по
+  # умолчанию «any», поэтому достаточно прохождения любой из привязок.
+  # identifiers у записи со схемой обязательны: импортер сопоставляет по ним
+  # существующие объекты и отказывается от записи без них, хотя привязку политики
+  # руками никто не ищет.
+  - id: hs-binding-group
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-headscale
+      group: !KeyOf hs-group
+      order: 0
+    attrs:
+      enabled: true
+      negate: false
+      timeout: 30
+      failure_result: false
+
+  - id: hs-binding-superuser
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-headscale
+      policy: !KeyOf hs-policy-superuser
+      order: 1
+    attrs:
+      enabled: true
+      negate: false
+      timeout: 30
+      failure_result: false

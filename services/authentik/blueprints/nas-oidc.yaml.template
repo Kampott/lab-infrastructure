@@ -1,0 +1,78 @@
+# scripts/render.sh превращает этот файл в nas-oidc.yaml (в git не попадает).
+# Создаёт поставщика OIDC и приложение для входа Synology DSM через authentik.
+#
+# На стороне DSM (Панель управления → Область/LDAP → SSO Client → OpenID Connect):
+#   Well-known URL       https://<домен authentik>/application/o/nas/.well-known/openid-configuration
+#   Application ID       nas
+#   Application Key      значение ${nas__oidc_client_secret} из .env
+#   Redirect URI         https://${nas__domain}  (ровно эта строка, без "#/signin")
+#   Authorization scope  openid profile email
+#   Username claim       preferred_username
+#
+# Два ограничения из инструкции authentik для Synology:
+# - DSM не принимает токены ID, подписанные не RS256, поэтому ключ подписи
+#   остаётся сертификатом RSA (по умолчанию authentik Self-signed Certificate
+#   выпускается как RSA; замена на ECDSA сломала бы каждый вход).
+# - DSM не создаёт учётную запись при входе по OIDC: аккаунт с именем ровно
+#   как в заявке preferred_username (имя пользователя authentik, отображение
+#   профиля по умолчанию) должен уже существовать в DSM.
+version: 1
+metadata:
+  name: Synology DSM OIDC provider
+  labels:
+    blueprints.goauthentik.io/description: OIDC provider + application for Synology DSM SSO
+
+entries:
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-nas
+    identifiers:
+      name: nas
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: nas
+      client_secret: ${nas__oidc_client_secret}
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      redirect_uris:
+        - matching_mode: strict
+          url: https://${nas__domain}
+          redirect_uri_type: authorization
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      include_claims_in_id_token: true
+      # Инструкция authentik для Synology требует, чтобы subject был адресом
+      # пользователя; поиск учётной записи в DSM идёт по preferred_username из
+      # сопоставления области профиля выше, а не по subject.
+      sub_mode: user_email
+  - id: app-nas
+    model: authentik_core.application
+    identifiers:
+      slug: nas
+    attrs:
+      name: NAS
+      provider: !Find [authentik_providers_oauth2.oauth2provider, [name, nas]]
+      launch_url: https://${nas__domain}/
+      policy_engine_mode: any
+  - id: nas-policy-group
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: "NAS SSO: access-nas members or superusers"
+    attrs:
+      execution_logging: true
+      expression: |
+        return request.user.is_superuser or ak_is_group_member(request.user, name="access-nas")
+  - id: nas-binding-group
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-nas
+      policy: !KeyOf nas-policy-group
+      order: 0
+    attrs:
+      enabled: true
+      negate: false
+      timeout: 30
+      failure_result: false

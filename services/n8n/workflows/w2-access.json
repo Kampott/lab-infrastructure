@@ -1,0 +1,1866 @@
+{
+  "id": "b3f1a0c0-0002-4000-8000-000000000002",
+  "name": "W2-Access",
+  "active": true,
+  "nodes": [
+    {
+      "id": "0b0634fc-ff72-5b14-943b-635717e824d5",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET,POST",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "932c1acd-e1a4-56e4-824b-f1359b08e822",
+      "name": "ParseReq",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const b = $json.body;\nlet resource = '';\nif (b && typeof b === 'object') resource = b.resource || '';\nelse if (typeof b === 'string') {\n  const m = /(?:^|[?&])resource=([^&]*)/.exec(b);\n  if (m) { try { resource = decodeURIComponent(m[1]); } catch (e) { resource = m[1]; } }\n}\nif (!resource) resource = $json.query?.resource || $json.params?.resource || $json.resource || '';\nreturn { json: { ...$json, r_resource: resource } };"
+      }
+    },
+    {
+      "id": "7fcfa8c1-9d66-5633-aafa-5ffdf48bb67d",
+      "name": "SSO",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const h = $json.headers || {};\nconst fixMojibake = (s) => {\n  if (!s) return '';\n  try {\n    const bytes = Buffer.from(String(s), 'latin1');\n    const decoded = bytes.toString('utf8');\n    // если после декодирования появились \"кракозябры-заменители\" - вернуть оригинал\n    if (decoded.includes('�')) return String(s);\n    return decoded;\n  } catch (e) {\n    return String(s);\n  }\n};\nconst email = String(h['x-authentik-email'] || '').toLowerCase();\nconst uid = h['x-authentik-uid'] || '';\nconst username = h['x-authentik-username'] || '';\nconst display_name = fixMojibake(h['x-authentik-name']) || username || '';\nlet groups = h['x-authentik-groups'];\ngroups = Array.isArray(groups) ? groups\n  : typeof groups === 'string' ? groups.split(/[|,]/).map(s=>s.trim()).filter(Boolean) : [];\nconst role = groups.find(g=>g.startsWith('role-')) || '';\nif (!email || !uid) throw new Error('Missing SSO headers');\nreturn { json: { ...$json, email, uid, username, display_name, groups, role, ts: new Date().toISOString() } };"
+      }
+    },
+    {
+      "id": "841c6d4c-1e97-5eab-9e5d-ebc6cd4bbcac",
+      "name": "Catalog",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst cat = JSON.parse(fs.readFileSync('/data/catalog.json','utf8'));\nreturn { json: { ...$json, ...cat } };"
+      }
+    },
+    {
+      "id": "229f7e20-5d2d-5072-b4e7-9e0c07c95f20",
+      "name": "AKUserFresh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        120
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://authentik-server:9000/api/v3/core/users/?search={{ encodeURIComponent($('SSO').first().json.email) }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9f807b33-0411-5194-8241-a104d82ddd10",
+      "name": "AKUserMerge",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        840,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const sso = $('SSO').first().json || {};\n    let groups = Array.isArray(sso.groups) ? sso.groups.slice() : [];\n    try {\n      const raw = $json;\n      const res = raw && (raw.results || raw.data || raw);\n      const arr = Array.isArray(res) ? res : (res && Array.isArray(res.results) ? res.results : []);\n      const email = String(sso.email || '').toLowerCase();\n      const u = arr.find(x => String(x.email || '').toLowerCase() === email) || arr[0];\n      if (u) {\n        if (Array.isArray(u.groups_obj) && u.groups_obj.length) {\n          groups = u.groups_obj.map(g => g && g.name).filter(Boolean);\n        } else if (Array.isArray(u.groups) && u.groups.length) {\n          groups = u.groups.filter(g => typeof g === 'string');\n        }\n      }\n    } catch(e) {}\n    if (!groups.length && Array.isArray(sso.groups)) groups = sso.groups.slice();\n    const role = groups.find(g => String(g).startsWith('role-')) || sso.role || '';\n    return [{ json: { ...sso, groups, role, groups_fresh: groups.length > 0 } }];\n    "
+      }
+    },
+    {
+      "id": "14aa1d7e-3c47-5e21-81fa-2c14fdcb67dc",
+      "name": "VWTokenW2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        -520
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://vaultwarden/identity/connect/token",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": []
+        },
+        "contentType": "form-urlencoded",
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "name": "client_id",
+              "value": "={{ $env.VAULTWARDEN_API_CLIENT_ID }}"
+            },
+            {
+              "name": "client_secret",
+              "value": "={{ $env.VAULTWARDEN_API_CLIENT_SECRET }}"
+            },
+            {
+              "name": "scope",
+              "value": "api"
+            },
+            {
+              "name": "device_identifier",
+              "value": "9d1a2b3c-w2-check-0001"
+            },
+            {
+              "name": "device_name",
+              "value": "lab-n8n-w2"
+            },
+            {
+              "name": "device_type",
+              "value": "API"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5eb93dc9-33d8-5cfc-b50c-e10c40e6a412",
+      "name": "VWTokenOut",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        840,
+        -520
+      ],
+      "parameters": {
+        "jsCode": "const r = $json || {};\nconst token = r.access_token || r.accessToken || '';\nif (!token) throw new Error('vw: no access_token');\nreturn { json: { vwToken: token } };"
+      }
+    },
+    {
+      "id": "73e66eca-e210-5911-a488-933185a75623",
+      "name": "VWSyncW2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1080,
+        -520
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://vaultwarden/api/sync",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOut').first().json.vwToken }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f55f2590-3430-5cce-a325-abcd6242c161",
+      "name": "VWGetOrgW2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        -520
+      ],
+      "parameters": {
+        "jsCode": "const sync = $json || {};\nlet orgId = null;\n\n// 1) profile.organizations (чаще всего у client_credentials)\nif (Array.isArray(sync.profile?.organizations) && sync.profile.organizations.length) {\n  const o = sync.profile.organizations[0];\n  orgId = o.id || o.organizationId;\n}\n\n// 2) корневой organizations (на всякий случай)\nif (!orgId && Array.isArray(sync.organizations) && sync.organizations.length) {\n  const o = sync.organizations[0];\n  orgId = o.id || o.organizationId;\n}\n\n// 3) из collections\nif (!orgId && Array.isArray(sync.collections)) {\n  const c = sync.collections.find(x => x && x.organizationId);\n  if (c) orgId = c.organizationId;\n}\n\n// 4) из ciphers\nif (!orgId && Array.isArray(sync.ciphers)) {\n  const c = sync.ciphers.find(x => x && x.organizationId);\n  if (c) orgId = c.organizationId;\n}\n\nif (!orgId) throw new Error('vw: no orgId found in /api/sync');\nreturn { json: { orgId } };"
+      }
+    },
+    {
+      "id": "cc5a00ed-6375-5f6f-8a99-d98bd605f30c",
+      "name": "VWListUsersW2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1440,
+        -520
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://vaultwarden/api/organizations/{{ $('VWGetOrgW2').first().json.orgId }}/users?includeCollections=true",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('VWTokenOut').first().json.vwToken }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "71e6f7a2-2d06-5364-bd64-cf7a808fdc4a",
+      "name": "VWMatchW2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1620,
+        -520
+      ],
+      "parameters": {
+        "jsCode": "const email = String($('SSO').first().json.email || '').toLowerCase();\nconst res = $json;\nlet users = [];\nif (Array.isArray(res)) users = res;\nelse if (Array.isArray(res?.data)) users = res.data;\nelse if (Array.isArray(res?.users)) users = res.users;\nconst u = users.find(x => String(x.email || '').toLowerCase() === email);\nif (u && u.accessAll === true) {\n  return [{ json: { vw_access_all: true, vw_has: [] } }];\n}\nconst out = [];\nif (u && Array.isArray(u.collections)) {\n  for (const c of u.collections) {\n    const cid = typeof c === 'string' ? c : (c.id || c.collectionId || c.collectionUuid);\n    if (cid) out.push(String(cid));\n  }\n}\nreturn [{ json: { vw_access_all: false, vw_has: out } }];\n"
+      }
+    },
+    {
+      "id": "fa3ab5a7-27b4-5200-bd1c-8222aee09dd0",
+      "name": "CurrentAccess",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        -520
+      ],
+      "parameters": {
+        "jsCode": "const sso = $('SSO').first().json || {};\nconst fresh = $('AKUserMerge').first()?.json || {};\nconst vm  = $('VWMatchW2').first()?.json || {};\nconst req = $('ParseReq').first().json || {};\nconst base = { ...req };\nconst groups = Array.isArray(fresh.groups) && fresh.groups.length ? fresh.groups : (Array.isArray(sso.groups) ? sso.groups : []);\nreturn [{ json: {\n  ...base,\n  current_access: {\n    groups: groups,\n    vw_access_all: vm.vw_access_all === true,\n    vw_has: Array.isArray(vm.vw_has) ? vm.vw_has.map(x=>String(x).toLowerCase()) : [],\n    email: fresh.email || sso.email || '',\n    uid: fresh.uid || sso.uid || ''\n  }\n} }];\n"
+      }
+    },
+    {
+      "id": "513476e8-0df6-5306-b796-a45dca4a1663",
+      "name": "IsPOST",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "606b9eb8-08c6-5dc8-bb2e-561e4009ce28",
+              "leftValue": "={{ Boolean($json.r_resource) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "e4ff1172-9afc-5c6c-9841-9f3675451fd4",
+      "name": "FormState",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        960,
+        -340
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  COALESCE((SELECT json_agg(DISTINCT detail->>'res')\n            FROM access_audit\n            WHERE lower(detail->>'by') = lower('{{ $('SSO').first().json.email }}')\n              AND detail->>'res' IS NOT NULL), '[]'::json) AS granted,\n  COALESCE((SELECT json_agg(DISTINCT resource_id)\n            FROM access_requests\n            WHERE requester_authentik_id = '{{ $('SSO').first().json.uid }}'\n              AND status IN ('pending','pending_approval','pending_role')), '[]'::json) AS pending;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "d6e26ea4-475b-55df-af2a-5fc6b376391c",
+      "name": "RenderForm",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        -340
+      ],
+      "parameters": {
+        "jsCode": "const cat = $('Catalog').first().json;\nconst ssoBase = $('SSO').first().json;\nlet sso = ssoBase;\ntry { sso = $('AKUserMerge').first().json || ssoBase; } catch(e) { sso = ssoBase; }\nif (!sso.role) sso.role = (sso.groups || []).find(g => String(g).startsWith('role-')) || '';\nconst st  = $('FormState').first().json || {};\nconst pending = (st.pending || []).map(String);\n\nlet groups = [];\nlet vwHas = [];\nlet vwAccessAll = false;\ntry {\n  const ca = $('CurrentAccess').first()?.json?.current_access || {};\n  groups = Array.isArray(ca.groups) ? ca.groups : (Array.isArray(sso.groups) ? sso.groups : []);\n  vwHas = Array.isArray(ca.vw_has) ? ca.vw_has.map(x => String(x).toLowerCase()) : [];\n  vwAccessAll = ca.vw_access_all === true;\n} catch(e) {\n  groups = Array.isArray(sso.groups) ? sso.groups : [];\n  vwHas = [];\n  vwAccessAll = false;\n}\n\nconst opts = [];\nfor (const r of cat.resources) {\n  if (!r.in_pipeline) continue;\n  if (r.record_only) continue;\n  const roleMode = (r.roles || {})[sso.role] || 'deny';\n  if (roleMode === 'deny') continue;\n\n  let isG = false;\n  let isP = pending.includes(String(r.id));\n\n  if (r.category === 'A' && r.authentik_group) {\n    isG = groups.includes(r.authentik_group);\n  } else if (r.category === 'B' && r.vaultwarden_collection_uuid) {\n    const cu = String(r.vaultwarden_collection_uuid).toLowerCase();\n    isG = vwAccessAll || vwHas.includes(cu);\n  } else if (r.authentik_group) {\n    isG = groups.includes(r.authentik_group);\n  }\n\n  const tag = isG ? ' — уже выдан' : isP ? ' — на рассмотрении' : '';\n  const dis = (isG || isP) ? ' disabled' : '';\n  opts.push('<option value=\"' + r.id + '\"' + dis + '>' + r.name + ' (' + r.category + ')' + tag + '</option>');\n}\nconst base = (function (s) { return s.endsWith('/') ? s.slice(0, -1) : s; })(\n  $env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || '')));\nconst who = sso.display_name || sso.username || sso.email || '';\nconst isAdmin = (sso.groups || []).includes('role-admin');\nconst html = `<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>Доступы</title>\n<style>\nbody{font-family:system-ui;background:#f4f4f5;display:flex;justify-content:center;padding:40px 20px;margin:0}\n.card{background:#fff;padding:40px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.06);max-width:520px;width:100%}\nh1{font-size:20px;margin:0 0 16px}select{width:100%;padding:10px;margin-bottom:14px}\nbutton{width:100%;padding:12px;background:#1e3a8a;color:#fff;border:0;border-radius:8px;font-size:15px}\n.note{color:#6b7280;font-size:13px;margin-top:14px}\n</style></head><body><div class=\"card\">\n<h1>Запросить доступ</h1>\n<p class=\"note\">Вы вошли как ${who} (${sso.role})</p>\n<form method=\"GET\" action=\"${base}/webhook/form\">\n<select name=\"resource\" required><option value=\"\" disabled selected>Выберите ресурс</option>\n${opts.join(String.fromCharCode(10))}</select>\n<button type=\"submit\">Отправить заявку</button></form>\n<p class=\"note\">Автоматические ресурсы выдаются сразу, остальные - после одобрения.</p>\n${isAdmin ? `<p class=\"note\"><a href=\"${base}/webhook/settings\">Настройки уведомлений</a></p>` : ''}\n</div></body></html>`;\nreturn { json: { ...$json, html } };"
+      }
+    },
+    {
+      "id": "754335d6-4ae1-5809-baca-2f76d3c9a73d",
+      "name": "RespondHTML",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        -340
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 200,
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "={{ $json.html }}"
+      }
+    },
+    {
+      "id": "c36b5739-4540-5d3e-820a-91989cacf544",
+      "name": "Select",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const cat = $('Catalog').first().json;\nconst ssoBase = $('SSO').first().json;\nlet sso = ssoBase;\ntry { sso = $('AKUserMerge').first().json || ssoBase; } catch(e) { sso = ssoBase; }\nif (!sso.role) sso.role = (sso.groups || []).find(g => String(g).startsWith('role-')) || '';\nconst resource = String($json.r_resource || '')\n  || ($json.body && $json.body.resource)\n  || $json.query?.resource || $json.params?.resource || null;\nif (!resource) throw new Error('Не выбран ресурс');\nconst r = (cat.resources || []).find(x => x.id === resource);\nif (!r) throw new Error('Ресурс не найден: ' + resource);\nlet decision = (r.roles || {})[sso.role] || 'deny';\nif (r.activation_mode === 'admin-only' && sso.role !== 'role-admin') decision = 'deny';\nif (decision === 'auto' && r.activation_mode === 'needs-approval') decision = 'approve';\nconst approver_group = decision === 'approve' ? ((r.approvers||[])[0] || 'role-admin') : null;\nreturn { json: {\n  email: sso.email, uid: sso.uid, username: sso.username, display_name: sso.display_name,\n  role: sso.role, groups: sso.groups,\n  resource_id: r.id, resource_name: r.name, category: r.category, decision,\n  status: decision === 'auto' ? 'auto' : (decision === 'approve' ? 'pending_approval' : 'deny'),\n  approver_group, record_only: !!r.record_only,\n  credential_collection: r.credential_collection || null,\n  vaultwarden_collection_uuid: r.vaultwarden_collection_uuid || null,\n  authentik_group: r.authentik_group || null } };"
+      }
+    },
+    {
+      "id": "3a35a513-51b5-59b6-8d7f-62d2872ddbb4",
+      "name": "IsDeny",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1140,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "51aaa26a-72a2-50f3-b7cf-713a693a4f3e",
+              "leftValue": "={{ $json.decision }}",
+              "rightValue": "deny",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d0c36bfa-548f-5597-b113-9f3dfb25b23b",
+      "name": "RenderDeny",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -60
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst KIND = 'deny', CODE = 403;\nconst sso = $('SSO').first().json || {};\nconst sel = $('Select').first().json || {};\nconst who = sso.display_name || sso.username || sso.email || '';\nconst res = sel.resource_name || '';\nconst MAP = {\n  deny:    ['Доступ отклонён политикой', 'Ресурс «' + res + '» недоступен для вашей роли.'],\n  granted: ['Доступ уже выдан', 'Ресурс «' + res + '» уже подключён к аккаунту.'],\n  pending: ['Заявка уже на рассмотрении', 'Заявка на «' + res + '» уже отправлена согласующим.'],\n  running: ['Заявка уже обрабатывается', 'Ресурс «' + res + '» выдаётся прямо сейчас — обновите страницу через минуту.'],\n  auto:    ['Доступ выдан', 'Ресурс «' + res + '» подключён автоматически.'],\n  none:    ['Заявка создана', 'Ресурс «' + res + '» ждёт согласования, но получатели уведомлений не настроены. Попросите админа открыть /webhook/settings.'],\n  sent:    ['Заявка отправлена', 'Согласующие получили уведомление по ресурсу «' + res + '».']\n};\nconst m = MAP[KIND] || ['Готово', ''];\nconst ok = CODE < 400;\nconst admin = (sso.groups || []).includes('role-admin');\nconst html = `<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>${m[0]}</title>\n<style>\nbody{font-family:system-ui;background:#f4f4f5;display:flex;justify-content:center;padding:60px 20px;margin:0}\n.card{background:#fff;padding:40px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.06);max-width:520px;width:100%;text-align:center}\nh1{font-size:20px;margin:0 0 10px;color:${ok ? '#166534' : '#991b1b'}}\np{color:#374151;margin:0 0 8px}.who{color:#6b7280;font-size:13px}\na{display:inline-block;margin:16px 10px 0;color:#1e3a8a}\n</style></head><body><div class=\"card\">\n<h1>${ok ? '✅ ' : '⚠️ '}${m[0]}</h1>\n<p>${m[1]}</p>\n<p class=\"who\">${who}</p>\n<a href=\"${base}/webhook/form\">← К форме доступов</a>\n${admin ? `<a href=\"${base}/webhook/settings\">Настройки уведомлений</a>` : ''}\n</div></body></html>`;\nreturn { json: { ...$json, html, code: CODE } };"
+      }
+    },
+    {
+      "id": "8a418786-a92e-5235-8814-e5306d3659f3",
+      "name": "CheckGrantActual",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        140
+      ],
+      "parameters": {
+        "jsCode": "const sel = $('Select').first().json || {};\nconst ca  = $('CurrentAccess').first()?.json?.current_access || {};\nconst cat = $('Catalog').first().json || {};\nconst r   = (cat.resources||[]).find(x=>x.id===sel.resource_id) || sel;\nconst groups = Array.isArray(ca.groups) ? ca.groups : [];\nlet granted = false;\nif (r.category === 'A' && r.authentik_group) {\n  granted = groups.includes(r.authentik_group);\n} else if (r.category === 'B' && r.vaultwarden_collection_uuid) {\n  const cu = String(r.vaultwarden_collection_uuid).toLowerCase();\n  const vwHas = Array.isArray(ca.vw_has) ? ca.vw_has : [];\n  granted = ca.vw_access_all === true || vwHas.includes(cu);\n} else if (r.authentik_group) {\n  granted = groups.includes(r.authentik_group);\n}\nreturn [{ json: { ...sel, granted: !!granted } }];\n"
+      }
+    },
+    {
+      "id": "d2e2f786-0aef-583a-b7b3-97df509856d4",
+      "name": "IsGranted",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1500,
+        140
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "ee85b279-1c29-58ec-9d8e-3db4a46638e8",
+              "leftValue": "={{ $json.granted }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "93ab797a-4829-514d-9b2f-c1a6c6d94fa4",
+      "name": "RenderGranted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        80
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst KIND = 'granted', CODE = 200;\nconst sso = $('SSO').first().json || {};\nconst sel = $('Select').first().json || {};\nconst who = sso.display_name || sso.username || sso.email || '';\nconst res = sel.resource_name || '';\nconst MAP = {\n  deny:    ['Доступ отклонён политикой', 'Ресурс «' + res + '» недоступен для вашей роли.'],\n  granted: ['Доступ уже выдан', 'Ресурс «' + res + '» уже подключён к аккаунту.'],\n  pending: ['Заявка уже на рассмотрении', 'Заявка на «' + res + '» уже отправлена согласующим.'],\n  running: ['Заявка уже обрабатывается', 'Ресурс «' + res + '» выдаётся прямо сейчас — обновите страницу через минуту.'],\n  auto:    ['Доступ выдан', 'Ресурс «' + res + '» подключён автоматически.'],\n  none:    ['Заявка создана', 'Ресурс «' + res + '» ждёт согласования, но получатели уведомлений не настроены. Попросите админа открыть /webhook/settings.'],\n  sent:    ['Заявка отправлена', 'Согласующие получили уведомление по ресурсу «' + res + '».']\n};\nconst m = MAP[KIND] || ['Готово', ''];\nconst ok = CODE < 400;\nconst admin = (sso.groups || []).includes('role-admin');\nconst html = `<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>${m[0]}</title>\n<style>\nbody{font-family:system-ui;background:#f4f4f5;display:flex;justify-content:center;padding:60px 20px;margin:0}\n.card{background:#fff;padding:40px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.06);max-width:520px;width:100%;text-align:center}\nh1{font-size:20px;margin:0 0 10px;color:${ok ? '#166534' : '#991b1b'}}\np{color:#374151;margin:0 0 8px}.who{color:#6b7280;font-size:13px}\na{display:inline-block;margin:16px 10px 0;color:#1e3a8a}\n</style></head><body><div class=\"card\">\n<h1>${ok ? '✅ ' : '⚠️ '}${m[0]}</h1>\n<p>${m[1]}</p>\n<p class=\"who\">${who}</p>\n<a href=\"${base}/webhook/form\">← К форме доступов</a>\n${admin ? `<a href=\"${base}/webhook/settings\">Настройки уведомлений</a>` : ''}\n</div></body></html>`;\nreturn { json: { ...$json, html, code: CODE } };"
+      }
+    },
+    {
+      "id": "51f24635-13af-5178-9ee1-c9ca8f2d935b",
+      "name": "CheckAccess",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1680,
+        200
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  EXISTS (SELECT 1 FROM access_audit\n          WHERE lower(detail->>'by') = lower('{{ $json.email }}')\n            AND detail->>'res' = '{{ $json.resource_name }}') AS granted,\n  EXISTS (SELECT 1 FROM access_requests\n          WHERE requester_authentik_id = '{{ $json.uid }}'\n            AND resource_id = '{{ $json.resource_id }}'\n            AND status IN ('pending','pending_approval')) AS pending,\n  EXISTS (SELECT 1 FROM access_requests\n          WHERE requester_authentik_id = '{{ $json.uid }}'\n            AND resource_id = '{{ $json.resource_id }}'\n            AND status = 'auto') AS running;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "7b074013-9057-51cc-8fb2-0041b03d74f2",
+      "name": "IsAlreadyPending",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1860,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "6185c49a-17e3-5238-86c5-b4f1370490d5",
+              "leftValue": "={{ $json.pending }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "5d02ad19-cf9f-5593-9f84-e5e1cd1cfd0f",
+      "name": "RenderPending",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst KIND = 'pending', CODE = 200;\nconst sso = $('SSO').first().json || {};\nconst sel = $('Select').first().json || {};\nconst who = sso.display_name || sso.username || sso.email || '';\nconst res = sel.resource_name || '';\nconst MAP = {\n  deny:    ['Доступ отклонён политикой', 'Ресурс «' + res + '» недоступен для вашей роли.'],\n  granted: ['Доступ уже выдан', 'Ресурс «' + res + '» уже подключён к аккаунту.'],\n  pending: ['Заявка уже на рассмотрении', 'Заявка на «' + res + '» уже отправлена согласующим.'],\n  running: ['Заявка уже обрабатывается', 'Ресурс «' + res + '» выдаётся прямо сейчас — обновите страницу через минуту.'],\n  auto:    ['Доступ выдан', 'Ресурс «' + res + '» подключён автоматически.'],\n  none:    ['Заявка создана', 'Ресурс «' + res + '» ждёт согласования, но получатели уведомлений не настроены. Попросите админа открыть /webhook/settings.'],\n  sent:    ['Заявка отправлена', 'Согласующие получили уведомление по ресурсу «' + res + '».']\n};\nconst m = MAP[KIND] || ['Готово', ''];\nconst ok = CODE < 400;\nconst admin = (sso.groups || []).includes('role-admin');\nconst html = `<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>${m[0]}</title>\n<style>\nbody{font-family:system-ui;background:#f4f4f5;display:flex;justify-content:center;padding:60px 20px;margin:0}\n.card{background:#fff;padding:40px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.06);max-width:520px;width:100%;text-align:center}\nh1{font-size:20px;margin:0 0 10px;color:${ok ? '#166534' : '#991b1b'}}\np{color:#374151;margin:0 0 8px}.who{color:#6b7280;font-size:13px}\na{display:inline-block;margin:16px 10px 0;color:#1e3a8a}\n</style></head><body><div class=\"card\">\n<h1>${ok ? '✅ ' : '⚠️ '}${m[0]}</h1>\n<p>${m[1]}</p>\n<p class=\"who\">${who}</p>\n<a href=\"${base}/webhook/form\">← К форме доступов</a>\n${admin ? `<a href=\"${base}/webhook/settings\">Настройки уведомлений</a>` : ''}\n</div></body></html>`;\nreturn { json: { ...$json, html, code: CODE } };"
+      }
+    },
+    {
+      "id": "925ac5c5-a011-501e-b894-43df64b1f08f",
+      "name": "CheckRunningActual",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        340
+      ],
+      "parameters": {
+        "jsCode": "const ca = $('CurrentAccess').first()?.json?.current_access || {};\nconst sel = $('Select').first().json || {};\nconst groups = Array.isArray(ca.groups) ? ca.groups : [];\nlet hasNow = false;\n\nif (sel.category === 'A' && sel.authentik_group) {\n  hasNow = groups.includes(sel.authentik_group);\n} else if (sel.category === 'B' && sel.vaultwarden_collection_uuid) {\n  const cu = String(sel.vaultwarden_collection_uuid).toLowerCase();\n  const vwHas = Array.isArray(ca.vw_has) ? ca.vw_has : [];\n  hasNow = ca.vw_access_all === true || vwHas.includes(cu);\n} else if (sel.authentik_group) {\n  hasNow = groups.includes(sel.authentik_group);\n}\n\n// Если доступа сейчас НЕТ, но висит старая auto-заявка - игнорируем её\n// Пользователь сможет запросить доступ заново\nif ($json.running && !hasNow) {\n  return [{ json: { granted: false, pending: false, running: false } }];\n}\n\nreturn [{ json: { granted: false, pending: false, running: false } }];\n"
+      }
+    },
+    {
+      "id": "8acaebb2-f345-58a1-b648-3fdfba0295e0",
+      "name": "IsRunning",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2220,
+        340
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "3829634a-cfcf-5ea4-92c6-813098a9c00e",
+              "leftValue": "={{ $json.running }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "ef8a0f6a-9564-54c7-8911-1b3f5815b65a",
+      "name": "RenderRunning",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        280
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst KIND = 'running', CODE = 200;\nconst sso = $('SSO').first().json || {};\nconst sel = $('Select').first().json || {};\nconst who = sso.display_name || sso.username || sso.email || '';\nconst res = sel.resource_name || '';\nconst MAP = {\n  deny:    ['Доступ отклонён политикой', 'Ресурс «' + res + '» недоступен для вашей роли.'],\n  granted: ['Доступ уже выдан', 'Ресурс «' + res + '» уже подключён к аккаунту.'],\n  pending: ['Заявка уже на рассмотрении', 'Заявка на «' + res + '» уже отправлена согласующим.'],\n  running: ['Заявка уже обрабатывается', 'Ресурс «' + res + '» выдаётся прямо сейчас — обновите страницу через минуту.'],\n  auto:    ['Доступ выдан', 'Ресурс «' + res + '» подключён автоматически.'],\n  none:    ['Заявка создана', 'Ресурс «' + res + '» ждёт согласования, но получатели уведомлений не настроены. Попросите админа открыть /webhook/settings.'],\n  sent:    ['Заявка отправлена', 'Согласующие получили уведомление по ресурсу «' + res + '».']\n};\nconst m = MAP[KIND] || ['Готово', ''];\nconst ok = CODE < 400;\nconst admin = (sso.groups || []).includes('role-admin');\nconst html = `<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>${m[0]}</title>\n<style>\nbody{font-family:system-ui;background:#f4f4f5;display:flex;justify-content:center;padding:60px 20px;margin:0}\n.card{background:#fff;padding:40px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.06);max-width:520px;width:100%;text-align:center}\nh1{font-size:20px;margin:0 0 10px;color:${ok ? '#166534' : '#991b1b'}}\np{color:#374151;margin:0 0 8px}.who{color:#6b7280;font-size:13px}\na{display:inline-block;margin:16px 10px 0;color:#1e3a8a}\n</style></head><body><div class=\"card\">\n<h1>${ok ? '✅ ' : '⚠️ '}${m[0]}</h1>\n<p>${m[1]}</p>\n<p class=\"who\">${who}</p>\n<a href=\"${base}/webhook/form\">← К форме доступов</a>\n${admin ? `<a href=\"${base}/webhook/settings\">Настройки уведомлений</a>` : ''}\n</div></body></html>`;\nreturn { json: { ...$json, html, code: CODE } };"
+      }
+    },
+    {
+      "id": "72ed7f87-315d-54a8-b878-9f9a795db8b5",
+      "name": "IsAuto",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2040,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "f3f10500-23e5-588d-b423-f9e9fc009591",
+              "leftValue": "={{ $('Select').first().json.decision }}",
+              "rightValue": "auto",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "b3351fbd-dd42-5128-af52-1e4cbc3b0853",
+      "name": "InsertAuto",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2220,
+        360
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (\n  INSERT INTO access_requests\n    (requester_email, requester_authentik_id, requester_name, requester_display_name,\n     request_type, resource_id, resource_type, resource_name, category, status,\n     requester_authentik_groups)\n  SELECT '{{ $('Select').first().json.email }}',\n     '{{ $('Select').first().json.uid }}',\n     '{{ $('Select').first().json.username }}',\n     '{{ $('Select').first().json.display_name }}',\n     'access',\n     '{{ $('Select').first().json.resource_id }}',\n     'resource',\n     '{{ $('Select').first().json.resource_name }}',\n     '{{ $('Select').first().json.category }}',\n     'auto',\n     '{{ JSON.stringify($('Select').first().json.groups || []) }}'::jsonb\n  WHERE NOT EXISTS (\n    SELECT 1 FROM access_requests ar\n    WHERE ar.requester_authentik_id = '{{ $('Select').first().json.uid }}'\n      AND ar.resource_id = '{{ $('Select').first().json.resource_id }}'\n      AND ar.status IN ('pending','pending_approval','pending_role','auto'))\n  ON CONFLICT (requester_authentik_id, resource_id) WHERE status = 'auto' DO NOTHING\n  RETURNING id, requester_email, requester_name, resource_name, true AS created\n)\nSELECT * FROM ins\nUNION ALL\nSELECT ar.id, ar.requester_email, ar.requester_name, ar.resource_name, false\nFROM access_requests ar\nWHERE ar.requester_authentik_id = '{{ $('Select').first().json.uid }}'\n  AND ar.resource_id = '{{ $('Select').first().json.resource_id }}'\n  AND ar.status IN ('pending','pending_approval','pending_role','auto')\n  AND NOT EXISTS (SELECT 1 FROM ins)\nLIMIT 1;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "c259a525-879f-5264-956e-f2dc2cdd1525",
+      "name": "IsNewAuto",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2400,
+        360
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "d5a8b9ca-f213-51b8-89fb-8eec28bfa617",
+              "leftValue": "={{ $json.created }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0771b354-7776-5ae1-b0f8-98a2c8d9ff00",
+      "name": "IsNewAutoOrStale",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2580,
+        440
+      ],
+      "parameters": {
+        "jsCode": "const created = $json.created === true;\nif (created) return [{ json: { proceed: true } }];\n// Проверяем, есть ли доступ сейчас\nconst ca = $('CurrentAccess').first()?.json?.current_access || {};\nconst sel = $('Select').first().json || {};\nconst groups = Array.isArray(ca.groups) ? ca.groups : [];\nlet hasNow = false;\nif (sel.category === 'A' && sel.authentik_group) {\n  hasNow = groups.includes(sel.authentik_group);\n} else if (sel.category === 'B' && sel.vaultwarden_collection_uuid) {\n  const cu = String(sel.vaultwarden_collection_uuid).toLowerCase();\n  const vwHas = Array.isArray(ca.vw_has) ? ca.vw_has : [];\n  hasNow = ca.vw_access_all === true || vwHas.includes(cu);\n} else if (sel.authentik_group) {\n  hasNow = groups.includes(sel.authentik_group);\n}\n// Если доступа нет - это старая auto-запись, можно запускать провижн заново\nif (!hasNow) return [{ json: { proceed: true, stale: true } }];\nreturn [{ json: { proceed: false } }];\n"
+      }
+    },
+    {
+      "id": "2f5f0ef8-f712-573d-91bf-78657ba0cdd4",
+      "name": "CanProceedAuto",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2760,
+        440
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "7ae842a2-f198-5c50-82bf-6c8e4121908a",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "6f3bc991-9742-5137-8efe-6a7c334cb2bd",
+      "name": "IsObsidian",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2580,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "8149221b-661d-5d7f-b7b3-4eb3cd0ce78a",
+              "leftValue": "={{ $('Select').first().json.resource_id }}",
+              "rightValue": "obsidian",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "6e26d0c4-fcee-518c-9eba-d41551db998c",
+      "name": "ProvPayload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2820,
+        320
+      ],
+      "parameters": {
+        "jsCode": "const s = $('Select').first().json;\nconst rid = $json.id || '';\nreturn { json: { request_id: rid, email: s.email, uid: s.uid, username: s.username,\n  role: s.role, groups: s.groups, actor: s.email,\n  resource: { id: s.resource_id, name: s.resource_name, category: s.category,\n    record_only: !!s.record_only,\n    credential_collection: s.credential_collection || null,\n    vaultwarden_collection_uuid: s.vaultwarden_collection_uuid || null,\n    authentik_group: s.authentik_group || null } } };"
+      }
+    },
+    {
+      "id": "4b3705c7-9dea-5344-9e8f-ce1a21998dab",
+      "name": "CheckCPUser",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2820,
+        80
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id FROM users WHERE lower(email)=lower('{{ $('SSO').first().json.email }}') LIMIT 1;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "2cbf7cc9-421a-5743-8e98-73d0c38d63e2",
+      "name": "CPUserExists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3060,
+        80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c9207c7f-65fb-5b57-982f-fd437ba8560b",
+              "leftValue": "={{ Boolean($json.id) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "9c9f7629-55f6-5dc0-9833-dc9c17246b4e",
+      "name": "RelayPw",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        -40
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst email = String($('InsertAuto').first().json.requester_email || '').toLowerCase();\nconst password = 'evc-' + crypto.createHmac('sha256', $env.RELAY_PW_SECRET).update(email).digest('hex').slice(0, 24);\nreturn { json: { email, password, is_active: true, is_admin: false } };"
+      }
+    },
+    {
+      "id": "ebe134ec-e831-56e6-ac14-5373c4b13b39",
+      "name": "GetAdminJWT",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3540,
+        -40
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://control_plane:8000/v1/auth/login",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ email: $env.CONTROL_PLANE_ADMIN_EMAIL, password: $env.CONTROL_PLANE_ADMIN_PASS }) }}"
+      }
+    },
+    {
+      "id": "e1d999f1-d654-5f20-ab35-558451ea5447",
+      "name": "CreateControlPlaneUser",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3780,
+        -40
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://control_plane:8000/v1/admin/users",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('GetAdminJWT').first().json.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('RelayPw').first().json) }}"
+      }
+    },
+    {
+      "id": "0278debb-96c1-560d-abd3-0509209fd6bb",
+      "name": "Provision",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        3060,
+        320
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "b3f1a0c0-0004-4000-8000-000000000004",
+          "mode": "list",
+          "cachedResultName": "W4-Provision"
+        }
+      }
+    },
+    {
+      "id": "54b1fcbd-cfde-5255-a0c3-7a5ff37a0b5c",
+      "name": "RespondAuto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        320
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst KIND = 'auto', CODE = 200;\nconst sso = $('SSO').first().json || {};\nconst sel = $('Select').first().json || {};\nconst who = sso.display_name || sso.username || sso.email || '';\nconst res = sel.resource_name || '';\nconst MAP = {\n  deny:    ['Доступ отклонён политикой', 'Ресурс «' + res + '» недоступен для вашей роли.'],\n  granted: ['Доступ уже выдан', 'Ресурс «' + res + '» уже подключён к аккаунту.'],\n  pending: ['Заявка уже на рассмотрении', 'Заявка на «' + res + '» уже отправлена согласующим.'],\n  running: ['Заявка уже обрабатывается', 'Ресурс «' + res + '» выдаётся прямо сейчас — обновите страницу через минуту.'],\n  auto:    ['Доступ выдан', 'Ресурс «' + res + '» подключён автоматически.'],\n  none:    ['Заявка создана', 'Ресурс «' + res + '» ждёт согласования, но получатели уведомлений не настроены. Попросите админа открыть /webhook/settings.'],\n  sent:    ['Заявка отправлена', 'Согласующие получили уведомление по ресурсу «' + res + '».']\n};\nconst m = MAP[KIND] || ['Готово', ''];\nconst ok = CODE < 400;\nconst admin = (sso.groups || []).includes('role-admin');\nconst html = `<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>${m[0]}</title>\n<style>\nbody{font-family:system-ui;background:#f4f4f5;display:flex;justify-content:center;padding:60px 20px;margin:0}\n.card{background:#fff;padding:40px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.06);max-width:520px;width:100%;text-align:center}\nh1{font-size:20px;margin:0 0 10px;color:${ok ? '#166534' : '#991b1b'}}\np{color:#374151;margin:0 0 8px}.who{color:#6b7280;font-size:13px}\na{display:inline-block;margin:16px 10px 0;color:#1e3a8a}\n</style></head><body><div class=\"card\">\n<h1>${ok ? '✅ ' : '⚠️ '}${m[0]}</h1>\n<p>${m[1]}</p>\n<p class=\"who\">${who}</p>\n<a href=\"${base}/webhook/form\">← К форме доступов</a>\n${admin ? `<a href=\"${base}/webhook/settings\">Настройки уведомлений</a>` : ''}\n</div></body></html>`;\nreturn { json: { ...$json, html, code: CODE } };"
+      }
+    },
+    {
+      "id": "1835ba4c-d033-5378-b732-dfea6a963d24",
+      "name": "InsertPending",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2220,
+        700
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (\n  INSERT INTO access_requests\n    (requester_email, requester_authentik_id, requester_name, requester_display_name,\n     request_type, resource_id, resource_type, resource_name, category, status,\n     approver_group, requester_authentik_groups)\n  SELECT '{{ $('Select').first().json.email }}',\n     '{{ $('Select').first().json.uid }}',\n     '{{ $('Select').first().json.username }}',\n     '{{ $('Select').first().json.display_name }}',\n     'access',\n     '{{ $('Select').first().json.resource_id }}',\n     'resource',\n     '{{ $('Select').first().json.resource_name }}',\n     '{{ $('Select').first().json.category }}',\n     'pending_approval',\n     '{{ $('Select').first().json.approver_group }}',\n     '{{ JSON.stringify($('Select').first().json.groups || []) }}'::jsonb\n  WHERE NOT EXISTS (\n    SELECT 1 FROM access_requests ar\n    WHERE ar.requester_authentik_id = '{{ $('Select').first().json.uid }}'\n      AND ar.resource_id = '{{ $('Select').first().json.resource_id }}'\n      AND ar.status IN ('pending','pending_approval','pending_role','auto'))\n  ON CONFLICT (requester_authentik_id, resource_id)\n    WHERE status IN ('pending','pending_approval','pending_role') DO NOTHING\n  RETURNING id, requester_email, requester_name, requester_display_name, resource_name, true AS created\n)\nSELECT * FROM ins\nUNION ALL\nSELECT ar.id, ar.requester_email, ar.requester_name, ar.requester_display_name, ar.resource_name, false\nFROM access_requests ar\nWHERE ar.requester_authentik_id = '{{ $('Select').first().json.uid }}'\n  AND ar.resource_id = '{{ $('Select').first().json.resource_id }}'\n  AND ar.status IN ('pending','pending_approval','pending_role','auto')\n  AND NOT EXISTS (SELECT 1 FROM ins)\nLIMIT 1;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "d01bef7f-3190-51f6-b39a-413a8872c3c7",
+      "name": "IsNewPending",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2400,
+        700
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "0647ef48-7227-57ee-a21f-6da898d013cf",
+              "leftValue": "={{ $json.created }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "6c2e3480-09b7-58e0-a846-8acf65d47705",
+      "name": "LoadTargets",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2580,
+        700
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(json_agg(json_build_object(\n    'id', id, 'entity_type', entity_type, 'entity_id', entity_id, 'title', title\n  ) ORDER BY id), '[]'::json) AS targets\nFROM notify_targets\nWHERE active = true;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "7f5760db-7089-5c1b-beda-6982246d21fc",
+      "name": "BuildMsgs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2760,
+        700
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst sso = $('SSO').first().json;\nconst r = $('InsertPending').first().json;\nconst list = $input.first().json.targets || [];\nif (!list.length) return [{ json: { empty: true } }];\nconst who = r.requester_display_name || r.requester_name || sso.display_name || '';\nconst content = `🔐 Заявка на доступ\nЗаявитель: ${who}\nРесурс: ${r.resource_name}`;\nconst buttons = [[\n  { text: 'Одобрить',  url: `${base}/webhook/decision?id=${r.id}&action=approve` },\n  { text: 'Отклонить', url: `${base}/webhook/decision?id=${r.id}&action=deny` }\n]];\nreturn list.map(t => ({ json: {\n  request_id: r.id, target_id: t.id, entity_type: t.entity_type, entity_id: t.entity_id,\n  message: { entity_type: t.entity_type, entity_id: Number(t.entity_id), content, buttons }\n} }));",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "c85b50b2-92b8-57d9-85ab-9e5008557129",
+      "name": "HasTargets",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2940,
+        700
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "ca2acf4a-b7ed-5008-9132-71f9d446f61c",
+              "leftValue": "={{ !$json.empty }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "8df6781c-e25e-5a98-bfd7-65a7fffdc3e0",
+      "name": "PachcaSend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3120,
+        700
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pachca.com/api/shared/v1/messages",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {
+          "retryOnFail": true,
+          "maxTries": 6,
+          "waitBetweenTries": 2000,
+          "backoff": "exponential"
+        },
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.PACHCA_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message: $json.message }) }}"
+      }
+    },
+    {
+      "id": "0c77f53e-6531-54b8-bac4-ad51b216fb8b",
+      "name": "CollectIds",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        700
+      ],
+      "parameters": {
+        "jsCode": "const pickId = v => v && (v.id ? v : (v.data ? pickId(v.data) : (v.message ? pickId(v.message) : null)));\nconst ctx = $('BuildMsgs').all().map(i => i.json);\nreturn $input.all().map((s, i) => {\n  const c = ctx[i] || {};\n  const message_id = pickId(s.json)?.id;\n  if (!message_id) throw new Error('Pachca: сообщение не создано');\n  return { json: { request_id: c.request_id, target_id: c.target_id,\n                   entity_type: c.entity_type, entity_id: c.entity_id, message_id } };\n});",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "7dae070f-2333-5634-8d0a-4d8de38ab834",
+      "name": "StoreMsgIds",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3480,
+        700
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO notify_messages (request_id, target_id, entity_type, entity_id, message_id)\nVALUES ('{{ $json.request_id }}'::uuid, {{ $json.target_id }},\n        '{{ $json.entity_type }}', {{ $json.entity_id }}, {{ $json.message_id }})\nON CONFLICT (request_id, entity_type, entity_id) DO UPDATE\n   SET message_id = EXCLUDED.message_id, resolved = false, resolved_at = NULL;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "166a13ea-0f2c-50b1-85f9-438b9e2b9092",
+      "name": "RenderSent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3660,
+        700
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst KIND = 'sent', CODE = 202;\nconst sso = $('SSO').first().json || {};\nconst sel = $('Select').first().json || {};\nconst who = sso.display_name || sso.username || sso.email || '';\nconst res = sel.resource_name || '';\nconst MAP = {\n  deny:    ['Доступ отклонён политикой', 'Ресурс «' + res + '» недоступен для вашей роли.'],\n  granted: ['Доступ уже выдан', 'Ресурс «' + res + '» уже подключён к аккаунту.'],\n  pending: ['Заявка уже на рассмотрении', 'Заявка на «' + res + '» уже отправлена согласующим.'],\n  running: ['Заявка уже обрабатывается', 'Ресурс «' + res + '» выдаётся прямо сейчас — обновите страницу через минуту.'],\n  auto:    ['Доступ выдан', 'Ресурс «' + res + '» подключён автоматически.'],\n  none:    ['Заявка создана', 'Ресурс «' + res + '» ждёт согласования, но получатели уведомлений не настроены. Попросите админа открыть /webhook/settings.'],\n  sent:    ['Заявка отправлена', 'Согласующие получили уведомление по ресурсу «' + res + '».']\n};\nconst m = MAP[KIND] || ['Готово', ''];\nconst ok = CODE < 400;\nconst admin = (sso.groups || []).includes('role-admin');\nconst html = `<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>${m[0]}</title>\n<style>\nbody{font-family:system-ui;background:#f4f4f5;display:flex;justify-content:center;padding:60px 20px;margin:0}\n.card{background:#fff;padding:40px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.06);max-width:520px;width:100%;text-align:center}\nh1{font-size:20px;margin:0 0 10px;color:${ok ? '#166534' : '#991b1b'}}\np{color:#374151;margin:0 0 8px}.who{color:#6b7280;font-size:13px}\na{display:inline-block;margin:16px 10px 0;color:#1e3a8a}\n</style></head><body><div class=\"card\">\n<h1>${ok ? '✅ ' : '⚠️ '}${m[0]}</h1>\n<p>${m[1]}</p>\n<p class=\"who\">${who}</p>\n<a href=\"${base}/webhook/form\">← К форме доступов</a>\n${admin ? `<a href=\"${base}/webhook/settings\">Настройки уведомлений</a>` : ''}\n</div></body></html>`;\nreturn { json: { ...$json, html, code: CODE } };"
+      }
+    },
+    {
+      "id": "209f26ee-6306-5300-8eb3-3e25d6daac43",
+      "name": "RenderNoTargets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        900
+      ],
+      "parameters": {
+        "jsCode": "const base = ($env.N8N_WEBHOOK_URL || ('https://' + ($env.N8N_HOST || ''))).replace(/\\/$/, '');\nconst KIND = 'none', CODE = 200;\nconst sso = $('SSO').first().json || {};\nconst sel = $('Select').first().json || {};\nconst who = sso.display_name || sso.username || sso.email || '';\nconst res = sel.resource_name || '';\nconst MAP = {\n  deny:    ['Доступ отклонён политикой', 'Ресурс «' + res + '» недоступен для вашей роли.'],\n  granted: ['Доступ уже выдан', 'Ресурс «' + res + '» уже подключён к аккаунту.'],\n  pending: ['Заявка уже на рассмотрении', 'Заявка на «' + res + '» уже отправлена согласующим.'],\n  running: ['Заявка уже обрабатывается', 'Ресурс «' + res + '» выдаётся прямо сейчас — обновите страницу через минуту.'],\n  auto:    ['Доступ выдан', 'Ресурс «' + res + '» подключён автоматически.'],\n  none:    ['Заявка создана', 'Ресурс «' + res + '» ждёт согласования, но получатели уведомлений не настроены. Попросите админа открыть /webhook/settings.'],\n  sent:    ['Заявка отправлена', 'Согласующие получили уведомление по ресурсу «' + res + '».']\n};\nconst m = MAP[KIND] || ['Готово', ''];\nconst ok = CODE < 400;\nconst admin = (sso.groups || []).includes('role-admin');\nconst html = `<html lang=\"ru\"><head><meta charset=\"utf-8\"><title>${m[0]}</title>\n<style>\nbody{font-family:system-ui;background:#f4f4f5;display:flex;justify-content:center;padding:60px 20px;margin:0}\n.card{background:#fff;padding:40px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.06);max-width:520px;width:100%;text-align:center}\nh1{font-size:20px;margin:0 0 10px;color:${ok ? '#166534' : '#991b1b'}}\np{color:#374151;margin:0 0 8px}.who{color:#6b7280;font-size:13px}\na{display:inline-block;margin:16px 10px 0;color:#1e3a8a}\n</style></head><body><div class=\"card\">\n<h1>${ok ? '✅ ' : '⚠️ '}${m[0]}</h1>\n<p>${m[1]}</p>\n<p class=\"who\">${who}</p>\n<a href=\"${base}/webhook/form\">← К форме доступов</a>\n${admin ? `<a href=\"${base}/webhook/settings\">Настройки уведомлений</a>` : ''}\n</div></body></html>`;\nreturn { json: { ...$json, html, code: CODE } };"
+      }
+    },
+    {
+      "id": "dcb6710e-5c1c-5aca-8546-03b361d0dd9e",
+      "name": "RespondResult",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        3840,
+        260
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": "={{ $json.code }}",
+        "options": {
+          "responseHeaders": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "responseBody": "={{ $json.html }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "ParseReq",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ParseReq": {
+      "main": [
+        [
+          {
+            "node": "SSO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SSO": {
+      "main": [
+        [
+          {
+            "node": "AKUserFresh",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catalog": {
+      "main": [
+        [
+          {
+            "node": "VWTokenW2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AKUserFresh": {
+      "main": [
+        [
+          {
+            "node": "AKUserMerge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AKUserMerge": {
+      "main": [
+        [
+          {
+            "node": "Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWTokenW2": {
+      "main": [
+        [
+          {
+            "node": "VWTokenOut",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWTokenOut": {
+      "main": [
+        [
+          {
+            "node": "VWSyncW2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWSyncW2": {
+      "main": [
+        [
+          {
+            "node": "VWGetOrgW2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWGetOrgW2": {
+      "main": [
+        [
+          {
+            "node": "VWListUsersW2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWListUsersW2": {
+      "main": [
+        [
+          {
+            "node": "VWMatchW2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VWMatchW2": {
+      "main": [
+        [
+          {
+            "node": "CurrentAccess",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CurrentAccess": {
+      "main": [
+        [
+          {
+            "node": "IsPOST",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsPOST": {
+      "main": [
+        [
+          {
+            "node": "Select",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "FormState",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FormState": {
+      "main": [
+        [
+          {
+            "node": "RenderForm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RenderForm": {
+      "main": [
+        [
+          {
+            "node": "RespondHTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondHTML": {
+      "main": [
+        []
+      ]
+    },
+    "Select": {
+      "main": [
+        [
+          {
+            "node": "IsDeny",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsDeny": {
+      "main": [
+        [
+          {
+            "node": "RenderDeny",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CheckGrantActual",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RenderDeny": {
+      "main": [
+        [
+          {
+            "node": "RespondResult",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CheckGrantActual": {
+      "main": [
+        [
+          {
+            "node": "IsGranted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsGranted": {
+      "main": [
+        [
+          {
+            "node": "RenderGranted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CheckAccess",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RenderGranted": {
+      "main": [
+        [
+          {
+            "node": "RespondResult",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CheckAccess": {
+      "main": [
+        [
+          {
+            "node": "IsAlreadyPending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsAlreadyPending": {
+      "main": [
+        [
+          {
+            "node": "RenderPending",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CheckRunningActual",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RenderPending": {
+      "main": [
+        [
+          {
+            "node": "RespondResult",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CheckRunningActual": {
+      "main": [
+        [
+          {
+            "node": "IsRunning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsRunning": {
+      "main": [
+        [
+          {
+            "node": "RenderRunning",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IsAuto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RenderRunning": {
+      "main": [
+        [
+          {
+            "node": "RespondResult",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsAuto": {
+      "main": [
+        [
+          {
+            "node": "InsertAuto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "InsertPending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "InsertAuto": {
+      "main": [
+        [
+          {
+            "node": "IsNewAuto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsNewAuto": {
+      "main": [
+        [
+          {
+            "node": "IsObsidian",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IsNewAutoOrStale",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsNewAutoOrStale": {
+      "main": [
+        [
+          {
+            "node": "CanProceedAuto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CanProceedAuto": {
+      "main": [
+        [
+          {
+            "node": "IsObsidian",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RenderRunning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsObsidian": {
+      "main": [
+        [
+          {
+            "node": "CheckCPUser",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ProvPayload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ProvPayload": {
+      "main": [
+        [
+          {
+            "node": "Provision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CheckCPUser": {
+      "main": [
+        [
+          {
+            "node": "CPUserExists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CPUserExists": {
+      "main": [
+        [
+          {
+            "node": "ProvPayload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RelayPw",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RelayPw": {
+      "main": [
+        [
+          {
+            "node": "GetAdminJWT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GetAdminJWT": {
+      "main": [
+        [
+          {
+            "node": "CreateControlPlaneUser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CreateControlPlaneUser": {
+      "main": [
+        [
+          {
+            "node": "ProvPayload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Provision": {
+      "main": [
+        [
+          {
+            "node": "RespondAuto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondAuto": {
+      "main": [
+        [
+          {
+            "node": "RespondResult",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "InsertPending": {
+      "main": [
+        [
+          {
+            "node": "IsNewPending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsNewPending": {
+      "main": [
+        [
+          {
+            "node": "LoadTargets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RenderPending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoadTargets": {
+      "main": [
+        [
+          {
+            "node": "BuildMsgs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildMsgs": {
+      "main": [
+        [
+          {
+            "node": "HasTargets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HasTargets": {
+      "main": [
+        [
+          {
+            "node": "PachcaSend",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RenderNoTargets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PachcaSend": {
+      "main": [
+        [
+          {
+            "node": "CollectIds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CollectIds": {
+      "main": [
+        [
+          {
+            "node": "StoreMsgIds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "StoreMsgIds": {
+      "main": [
+        [
+          {
+            "node": "RenderSent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RenderSent": {
+      "main": [
+        [
+          {
+            "node": "RespondResult",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RenderNoTargets": {
+      "main": [
+        [
+          {
+            "node": "RespondResult",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondResult": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": [],
+  "meta": {
+    "generated_by": "gen_workflows.py"
+  }
+}

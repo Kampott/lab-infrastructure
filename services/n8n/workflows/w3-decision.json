@@ -1,0 +1,1321 @@
+{
+  "id": "b3f1a0c0-0003-4000-8000-000000000003",
+  "name": "W3-Decision",
+  "active": true,
+  "nodes": [
+    {
+      "id": "0b0634fc-ff72-5b14-943b-635717e824d5",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "7fcfa8c1-9d66-5633-aafa-5ffdf48bb67d",
+      "name": "SSO",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const h = $json.headers || {};\nconst fixMojibake = (s) => {\n  if (!s) return '';\n  try {\n    const bytes = Buffer.from(String(s), 'latin1');\n    const decoded = bytes.toString('utf8');\n    // если после декодирования появились \"кракозябры-заменители\" - вернуть оригинал\n    if (decoded.includes('�')) return String(s);\n    return decoded;\n  } catch (e) {\n    return String(s);\n  }\n};\nconst email = String(h['x-authentik-email'] || '').toLowerCase();\nconst uid = h['x-authentik-uid'] || '';\nconst username = h['x-authentik-username'] || '';\nconst display_name = fixMojibake(h['x-authentik-name']) || username || '';\nlet groups = h['x-authentik-groups'];\ngroups = Array.isArray(groups) ? groups\n  : typeof groups === 'string' ? groups.split(/[|,]/).map(s=>s.trim()).filter(Boolean) : [];\nconst role = groups.find(g=>g.startsWith('role-')) || '';\nif (!email || !uid) throw new Error('Missing SSO headers');\nreturn { json: { ...$json, email, uid, username, display_name, groups, role, ts: new Date().toISOString() } };"
+      }
+    },
+    {
+      "id": "841c6d4c-1e97-5eab-9e5d-ebc6cd4bbcac",
+      "name": "Catalog",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst cat = JSON.parse(fs.readFileSync('/data/catalog.json','utf8'));\nreturn { json: { ...$json, ...cat } };"
+      }
+    },
+    {
+      "id": "8c403ec6-e01c-5c37-b192-a518418d4906",
+      "name": "LoadReq",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, requester_email, requester_authentik_id, requester_name, requester_display_name,\n       request_type, resource_id, resource_type, resource_name, category, status, approver_group\n  FROM access_requests\n WHERE id = '{{ $json.query.id }}'::uuid LIMIT 1;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "1cf150d3-7fa3-57b7-af59-7f2a48f821d6",
+      "name": "Verify",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const row = $('LoadReq').first().json || {};\nconst sso = $('SSO').first().json;\nconst action = ($('Webhook').first().json.query && $('Webhook').first().json.query.action) || $json.query?.action || '';\nconst role = ($('Webhook').first().json.query && $('Webhook').first().json.query.role) || $json.query?.role || '';\nif (!row.id) return { json: { verdict: 'not_found' } };\nif (['approved','denied','role_granted','role_denied'].includes(row.status))\n  return { json: { verdict: 'done_already', row } };\nif (row.request_type === 'account') {\n  if (!['approve_role','deny_role'].includes(action)) return { json: { verdict: 'bad_action', row } };\n  if (action === 'approve_role' && !['student','staff','lead'].includes(role))\n    return { json: { verdict: 'bad_action', row } };\n  if (sso.email === row.requester_email) return { json: { verdict: 'self_approval', row } };\n  const isApprover = (sso.groups || []).includes('role-admin') || (sso.groups || []).includes('role-lead');\n  if (!isApprover) return { json: { verdict: 'forbidden', row } };\n  return { json: { verdict: 'ok_role', action, role, row, approver_email: sso.email,\n    approver_group: 'role-admin' } };\n}\nif (!['approve','deny'].includes(action)) return { json: { verdict: 'bad_action', row } };\nif (sso.email === row.requester_email && !(sso.groups || []).includes('role-admin')) return { json: { verdict: 'self_approval', row } };\nconst isApprover = (sso.groups || []).includes(row.approver_group) || (sso.groups || []).includes('role-admin');\nif (!isApprover) return { json: { verdict: 'forbidden', row } };\nreturn { json: { verdict: 'ok', action, row, approver_email: sso.email,\n  approver_group: row.approver_group } };"
+      }
+    },
+    {
+      "id": "71101044-70a5-5093-a892-0a196c65929f",
+      "name": "IsRole",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1200,
+        -300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "2f841535-a2f4-502b-a278-8f88429180db",
+              "leftValue": "={{ $json.verdict }}",
+              "rightValue": "ok_role",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "e12dc986-a117-540b-9a7d-01abdd1e975a",
+      "name": "RoleAction",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        -420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "113810e6-adb3-51bc-8e02-fedbf54286d2",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "approve_role",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d3a5db25-badc-5ef0-9c98-ddfee276dd7b",
+      "name": "IsOK",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1200,
+        -140
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "b2ce4cac-644d-53ef-a016-a7604af3afbf",
+              "leftValue": "={{ $json.verdict }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "9dd0b980-de40-59e9-aa0f-acb74d3c9ce6",
+      "name": "IsApprove",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        -120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "b09979a3-93b1-546d-a94f-40e58794ceea",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "approve",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d5276c33-3b7f-5287-bbb8-8ce5f2c97905",
+      "name": "ProvCtx",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        -120
+      ],
+      "parameters": {
+        "jsCode": "const cat = $('Catalog').first().json;\nconst v = $('Verify').first().json || {};\nconst row = v.row || {};\nconst status = $json.status || row.status;\nconst r = (cat.resources || []).find(x => x.id === row.resource_id) || {};\nreturn { json: {\n  request_id: row.id,\n  email: row.requester_email,\n  uid: row.requester_authentik_id || '',\n  username: row.requester_name || (row.requester_email || '').split('@')[0],\n  role: v.approver_group || 'role-student',\n  groups: [], actor: v.approver_email || '',\n  resource_type: row.resource_type || 'resource',\n  resource: { id: r.id || row.resource_id, name: r.name || row.resource_name,\n    category: r.category || row.category, record_only: !!r.record_only,\n    credential_collection: r.credential_collection || null,\n    vaultwarden_collection_uuid: r.vaultwarden_collection_uuid || null,\n    authentik_group: r.authentik_group || null } } };"
+      }
+    },
+    {
+      "id": "0278debb-96c1-560d-abd3-0509209fd6bb",
+      "name": "Provision",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1920,
+        -120
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "b3f1a0c0-0004-4000-8000-000000000004",
+          "mode": "list",
+          "cachedResultName": "W4-Provision"
+        }
+      }
+    },
+    {
+      "id": "e645d3a0-6dbd-5ff6-8743-67f1b4b2f94e",
+      "name": "Apply",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1920,
+        -480
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE access_requests\n   SET status = CASE WHEN '{{ $('Verify').first().json.action }}' = 'approve' THEN 'approved' ELSE 'denied' END,\n       decided_by = '{{ $('Verify').first().json.approver_email }}', decided_at = now()\n WHERE id = '{{ $('Verify').first().json.row.id }}'::uuid\nRETURNING id, status;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "f194a5cd-e442-5ed7-b8d0-ff5e6ac8cfcd",
+      "name": "AuthRoleGroup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1680,
+        -520
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://authentik-server:9000/api/v3/core/groups/?name={{ encodeURIComponent('role-' + $('Verify').first().json.role) }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b38ef6c7-0361-5b03-9b19-59e8bfced483",
+      "name": "AuthGroupOut",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        -520
+      ],
+      "parameters": {
+        "jsCode": "const v = $('Verify').first().json || {};\nconst target = 'role-' + (v.role || '');\nconst out = $('AuthRoleGroup').first().json || $json || {};\nlet results = [];\nif (Array.isArray(out.results)) results = out.results;\nelse if (out.results && Array.isArray(out.results.results)) results = out.results.results;\nelse if (Array.isArray(out)) results = out;\nconst g = results.find(x => x && x.name === target);\nif (!g || !g.pk) throw new Error('Authentik: группа ' + target + ' не найдена');\nreturn { json: { groupUuid: g.pk, groupName: g.name } };"
+      }
+    },
+    {
+      "id": "f21d86a2-ad4a-50d0-a69f-62a45b91b818",
+      "name": "AuthUser",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1920,
+        -620
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://authentik-server:9000/api/v3/core/users/?search={{ encodeURIComponent($('Verify').first().json.row.requester_email) }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "258426eb-d3c6-5e88-899e-74eedd7f1beb",
+      "name": "AuthUserOut",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        -620
+      ],
+      "parameters": {
+        "jsCode": "const u = (($json.results || [])[0]) || null;\nif (!u) throw new Error('Authentik: пользователь не найден');\nreturn { json: { userPk: u.pk } };"
+      }
+    },
+    {
+      "id": "0ac67561-6c72-536f-9060-7a53acbc8aab",
+      "name": "AuthAddBody",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        -620
+      ],
+      "parameters": {
+        "jsCode": "const u = $('AuthUserOut').first().json || {};\nreturn { json: { authBody: { pk: u.userPk } } };"
+      }
+    },
+    {
+      "id": "61476b0d-5df4-5ed1-b237-2b4b396576d5",
+      "name": "AuthAdd",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2280,
+        -620
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://authentik-server:9000/api/v3/core/groups/{{ $('AuthGroupOut').first().json.groupUuid }}/add_user/",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.AUTHENTIK_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('AuthAddBody').first().json.authBody) }}"
+      }
+    },
+    {
+      "id": "f70f6376-811d-5189-b7ff-1073a724d259",
+      "name": "GrantSso",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        -520
+      ],
+      "parameters": {
+        "jsCode": "const v = $('Verify').first().json || {};\nconst row = v.row || {};\nreturn { json: { headers: {\n  'x-authentik-email': row.requester_email,\n  'x-authentik-uid': row.requester_authentik_id || '',\n  'x-authentik-username': row.requester_name || (row.requester_email || '').split('@')[0],\n  'x-authentik-groups': ['role-' + v.role]\n} } };"
+      }
+    },
+    {
+      "id": "8989b4e2-eb04-5bd9-9ec3-69ba2d9dc2d5",
+      "name": "AutoGrant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2520,
+        -520
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://n8n:5678/webhook/onboarding",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Authentik-Email",
+              "value": "={{ $('GrantSso').first().json.headers['x-authentik-email'] }}"
+            },
+            {
+              "name": "X-Authentik-Uid",
+              "value": "={{ $('GrantSso').first().json.headers['x-authentik-uid'] }}"
+            },
+            {
+              "name": "X-Authentik-Username",
+              "value": "={{ $('GrantSso').first().json.headers['x-authentik-username'] }}"
+            },
+            {
+              "name": "X-Authentik-Groups",
+              "value": "={{ $('GrantSso').first().json.headers['x-authentik-groups'].join('|') }}"
+            }
+          ]
+        },
+        "sendBody": false
+      }
+    },
+    {
+      "id": "e10aa53e-47c3-5d4e-99ff-f8ee015d199b",
+      "name": "ApplyRole",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2040,
+        -480
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE access_requests\n   SET status = CASE WHEN '{{ $('Verify').first().json.action }}' = 'approve_role' THEN 'role_granted' ELSE 'role_denied' END,\n       decided_by = '{{ $('Verify').first().json.approver_email }}', decided_at = now()\n WHERE id = '{{ $('Verify').first().json.row.id }}'::uuid\nRETURNING id, status;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "6633d560-445c-5574-a2f8-50cdba2bffa7",
+      "name": "LoadMsgs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2160,
+        -260
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT message_id, entity_type, entity_id\n  FROM notify_messages\n WHERE request_id = '{{ $('LoadReq').first().json.id }}'::uuid\n   AND resolved = false\n ORDER BY id;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "14640349-686d-59a0-b10c-628f8a2db003",
+      "name": "PachcaUpdate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        -260
+      ],
+      "parameters": {
+        "jsCode": "const v = $('Verify').first().json || {};\nconst row = v.row || {};\nconst sso = $('SSO').first().json || {};\nconst action = v.action || '';\nconst status = action === 'approve_role' ? 'role_granted'\n             : action === 'deny_role'    ? 'role_denied'\n             : action === 'approve'      ? 'approved' : 'denied';\nconst who = row.requester_display_name || row.requester_name || (row.requester_email ? row.requester_email.split('@')[0] : '') || sso.display_name || '';\nconst approver = sso.display_name || sso.username || sso.email || v.approver_email || '';\nconst roleMap = { student: 'студент', staff: 'сотрудник', lead: 'лид' };\nconst roleRu = roleMap[v.role] || v.role || '';\nconst resName = row.resource_name || '';\nconst isRole = (status === 'role_granted' || status === 'role_denied');\nconst ok = (status === 'role_granted' || status === 'approved');\nconst mark = ok ? '✅' : '❌';\nconst verdict = ok ? 'одобрена' : 'отклонена';\nlet line1;\nif (isRole) {\n  line1 = `${mark} Заявка ${who} на получение роли ${roleRu} ${verdict}.`;\n} else {\n  line1 = `${mark} Заявка ${who} на получение доступа к ${resName} ${verdict}.`;\n}\nconst isVw = (!isRole && String(row.category) === 'B' && ok && String(row.resource_type) !== 'share');\nconst vwHint = isVw ? \"\\nЕсли участник ещё не подтверждён в Vaultwarden — подтвердите его, иначе коллекция не появится.\" : '';\nconst txt = line1 + \"\\nРассмотрел: \" + approver + vwHint;\nconst msgs = $input.all().map(i => i.json).filter(m => m && m.message_id);\nif (!msgs.length) return [{ json: { skipped: true, request_id: row.id } }];\nreturn msgs.map(m => ({ json: { msgId: m.message_id, request_id: row.id, content: txt, buttons: [] } }));",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "722060c8-a961-5ace-b1b5-41cbeaaea3aa",
+      "name": "PachcaEdit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2520,
+        -260
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.pachca.com/api/shared/v1/messages/{{ $json.msgId }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "options": {},
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.PACHCA_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message: { content: $json.content, buttons: $json.buttons } }) }}"
+      }
+    },
+    {
+      "id": "418c5713-ae07-56e6-a763-6db95576e90d",
+      "name": "MarkNotify",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2700,
+        -260
+      ],
+      "parameters": {
+        "jsCode": "return { json: { request_id: $('LoadReq').first().json.id } };",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "eed86fe9-191b-552a-aafb-610f68230b54",
+      "name": "MarkMsgs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2880,
+        -260
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE notify_messages\n   SET resolved = true, resolved_at = now()\n WHERE request_id = '{{ $json.request_id }}'::uuid;",
+        "options": {
+          "replaceEmptyStrings": true
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "c4433049-5de4-5fab-b9d3-f9da5923c923",
+      "name": "PassApply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        -520
+      ],
+      "parameters": {
+        "jsCode": "const v = $('Verify').first().json || {};\nconst status = v.action === 'approve_role' ? 'role_granted'\n             : v.action === 'deny_role'    ? 'role_denied'\n             : v.action === 'approve'      ? 'approved' : 'denied';\nreturn { json: { id: (v.row || {}).id, status } };"
+      }
+    },
+    {
+      "id": "33ff9174-9a35-5db5-b9bf-e1c1f076548d",
+      "name": "IsApprovedOrRole",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2340,
+        -520
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "23dc167a-4ea2-57ca-b3c6-b551ae6593b2",
+              "leftValue": "={{ ['approved','role_granted'].includes($json.status) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "9a403ac7-44ca-54ea-9ed9-a9b86372df6b",
+      "name": "RespondDone",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        2520,
+        -520
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 200,
+        "responseBody": "Заявка одобрена."
+      }
+    },
+    {
+      "id": "9dfe44ae-6fef-5aaf-8066-c59590390fc8",
+      "name": "RespondDenied",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        2520,
+        -440
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 200,
+        "responseBody": "Заявка отклонена"
+      }
+    },
+    {
+      "id": "63c27b1e-de74-54ed-acf4-441254f2c282",
+      "name": "IsNotFound",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        -40
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "725a9605-70e8-5ff3-a815-4abe919f8f37",
+              "leftValue": "={{ $json.verdict }}",
+              "rightValue": "not_found",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "60477f6f-1c0a-57f4-b4d2-680ad324dce0",
+      "name": "RespondNotFound",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        -40
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 404,
+        "responseBody": "Заявка не найдена"
+      }
+    },
+    {
+      "id": "19b34853-9f60-5e6b-9103-242ca2212cff",
+      "name": "IsDone",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        60
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "2d167d70-eb25-500d-b5b8-6eb1ee98d441",
+              "leftValue": "={{ $json.verdict }}",
+              "rightValue": "done_already",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "43b4b585-beff-5128-98d3-ca5907b3a82d",
+      "name": "RespondDoneAlready",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        60
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 409,
+        "responseBody": "={{ 'Заявка уже рассмотрена (статус: ' + $json.row.status + ')' }}"
+      }
+    },
+    {
+      "id": "1763684f-bf54-547f-adf4-b1d87632582b",
+      "name": "IsBad",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "0f9518b0-c31d-5b56-9082-0ae325cca09b",
+              "leftValue": "={{ $json.verdict }}",
+              "rightValue": "bad_action",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "98bbf815-1d16-590d-b5e2-c39d1fc22468",
+      "name": "RespondBadAction",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        160
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 400,
+        "responseBody": "Некорректное действие"
+      }
+    },
+    {
+      "id": "44eace64-8ecd-5f7f-93b9-f8e66668b45e",
+      "name": "IsSelf",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        260
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c2f3fcc2-46bd-5048-acbe-4f1f9514a65a",
+              "leftValue": "={{ $json.verdict }}",
+              "rightValue": "self_approval",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "96e92171-de7d-5f79-8fe6-fcff475fad7b",
+      "name": "RespondSelf",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        260
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 403,
+        "responseBody": "Нельзя подтверждать собственную заявку."
+      }
+    },
+    {
+      "id": "e08bcdf2-e048-58ea-8fb9-74106cbcc14a",
+      "name": "RespondForbidden",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        360
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseCode": 403,
+        "responseBody": "={{ 'Недостаточно прав: требуется группа ' + $json.row.approver_group }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "SSO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SSO": {
+      "main": [
+        [
+          {
+            "node": "Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catalog": {
+      "main": [
+        [
+          {
+            "node": "LoadReq",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoadReq": {
+      "main": [
+        [
+          {
+            "node": "Verify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify": {
+      "main": [
+        [
+          {
+            "node": "IsRole",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsRole": {
+      "main": [
+        [
+          {
+            "node": "RoleAction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IsOK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RoleAction": {
+      "main": [
+        [
+          {
+            "node": "AuthRoleGroup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ApplyRole",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsOK": {
+      "main": [
+        [
+          {
+            "node": "IsApprove",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IsNotFound",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsApprove": {
+      "main": [
+        [
+          {
+            "node": "ProvCtx",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Apply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ProvCtx": {
+      "main": [
+        [
+          {
+            "node": "Provision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Provision": {
+      "main": [
+        [
+          {
+            "node": "Apply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply": {
+      "main": [
+        [
+          {
+            "node": "PassApply",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "LoadMsgs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthRoleGroup": {
+      "main": [
+        [
+          {
+            "node": "AuthGroupOut",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthGroupOut": {
+      "main": [
+        [
+          {
+            "node": "AuthUser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthUser": {
+      "main": [
+        [
+          {
+            "node": "AuthUserOut",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthUserOut": {
+      "main": [
+        [
+          {
+            "node": "AuthAddBody",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthAddBody": {
+      "main": [
+        [
+          {
+            "node": "AuthAdd",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AuthAdd": {
+      "main": [
+        [
+          {
+            "node": "GrantSso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GrantSso": {
+      "main": [
+        [
+          {
+            "node": "AutoGrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AutoGrant": {
+      "main": [
+        [
+          {
+            "node": "ApplyRole",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ApplyRole": {
+      "main": [
+        [
+          {
+            "node": "PassApply",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "LoadMsgs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoadMsgs": {
+      "main": [
+        [
+          {
+            "node": "PachcaUpdate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PachcaUpdate": {
+      "main": [
+        [
+          {
+            "node": "PachcaEdit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PachcaEdit": {
+      "main": [
+        [
+          {
+            "node": "MarkNotify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MarkNotify": {
+      "main": [
+        [
+          {
+            "node": "MarkMsgs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MarkMsgs": {
+      "main": [
+        []
+      ]
+    },
+    "PassApply": {
+      "main": [
+        [
+          {
+            "node": "IsApprovedOrRole",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IsApprovedOrRole": {
+      "main": [
+        [
+          {
+            "node": "RespondDone",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RespondDenied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondDone": {
+      "main": [
+        []
+      ]
+    },
+    "RespondDenied": {
+      "main": [
+        []
+      ]
+    },
+    "IsNotFound": {
+      "main": [
+        [
+          {
+            "node": "RespondNotFound",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IsDone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondNotFound": {
+      "main": [
+        []
+      ]
+    },
+    "IsDone": {
+      "main": [
+        [
+          {
+            "node": "RespondDoneAlready",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IsBad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondDoneAlready": {
+      "main": [
+        []
+      ]
+    },
+    "IsBad": {
+      "main": [
+        [
+          {
+            "node": "RespondBadAction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IsSelf",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondBadAction": {
+      "main": [
+        []
+      ]
+    },
+    "IsSelf": {
+      "main": [
+        [
+          {
+            "node": "RespondSelf",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RespondForbidden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RespondSelf": {
+      "main": [
+        []
+      ]
+    },
+    "RespondForbidden": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": [],
+  "meta": {
+    "generated_by": "gen_workflows.py"
+  }
+}

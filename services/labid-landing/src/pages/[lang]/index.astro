@@ -1,0 +1,35 @@
+---
+import Base from '../../layouts/Base.astro';
+import SiteHeader from '../../components/SiteHeader.astro';
+import Hero from '../../components/Hero.astro';
+import Metrics from '../../components/Metrics.astro';
+import ResearchAreas from '../../components/ResearchAreas.astro';
+import Projects from '../../components/Projects.astro';
+import LabStory from '../../components/LabStory.astro';
+import Contacts from '../../components/Contacts.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import siteRu from '../../data/site.ru.json';
+import siteEn from '../../data/site.en.json';
+
+export function getStaticPaths() {
+  return [
+    { params: { lang: 'ru' }, props: { site: siteRu } },
+    { params: { lang: 'en' }, props: { site: siteEn } },
+  ];
+}
+
+const { lang } = Astro.params;
+const { site } = Astro.props;
+---
+<Base lang={lang} title={site.meta.title} description={site.meta.description}>
+  <SiteHeader site={site} lang={lang} />
+  <main>
+    <Hero site={site} />
+    <Metrics site={site} />
+    <ResearchAreas site={site} />
+    <Projects site={site} />
+    <LabStory site={site} />
+    <Contacts site={site} />
+  </main>
+  <SiteFooter site={site} />
+</Base>

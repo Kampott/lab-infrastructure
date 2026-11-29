@@ -1,0 +1,24 @@
+---
+const { site } = Astro.props;
+const { research } = site;
+---
+<section class="section research-section" id="research" aria-labelledby="research-title">
+  <div class="shell research-layout">
+    <div class="research-intro reveal-fade">
+      <p class="eyebrow">{research.eyebrow}</p>
+      <h2 id="research-title">{research.title}</h2>
+      <p>{research.intro}</p>
+    </div>
+    <div class="research-list reveal">
+      {research.items.map((item) => (
+        <article class="research-item">
+          <span>{item.index}</span>
+          <div>
+            <h3>{item.title}</h3>
+            <p>{item.text}</p>
+          </div>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>

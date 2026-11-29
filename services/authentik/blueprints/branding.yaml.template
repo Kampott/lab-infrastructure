@@ -1,0 +1,26 @@
+---
+version: 1
+entries:
+  - identifiers:
+      slug: default-authentication-flow
+    model: authentik_flows.flow
+    state: present
+    attrs:
+      name: Вход
+      designation: authentication
+      title: Вход
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Recovery flow
+      required: false
+  - identifiers:
+      domain: ${authentik__domain}
+    model: authentik_brands.brand
+    state: present
+    attrs:
+      branding_title: LABID AUTH
+      branding_logo: https://${authentik__domain}/branding/login-logo.svg
+      branding_favicon: https://${authentik__domain}/branding/logo.svg
+      branding_default_flow_background: https://${authentik__domain}/branding/background.svg
+      flow_recovery: !Find [authentik_flows.flow, [slug, default-recovery-flow]]

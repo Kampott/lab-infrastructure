@@ -1,0 +1,113 @@
+# scripts/render.sh превращает этот файл в headplane-oidc.yaml (в git не попадает).
+# Создаёт поставщика OIDC и приложение для входа headplane через authentik.
+#
+# headplane — консоль администратора того же headscale, поэтому она делит с
+# приложением headscale гейт "access-headscale": членство выдаёт конвейер
+# рольгейта n8n, администраторы authentik проходят всегда.
+version: 1
+metadata:
+  name: Headplane OIDC provider
+  labels:
+    blueprints.goauthentik.io/description: OIDC provider + application for headplane SSO
+
+entries:
+  # headplane определяет пользователя по адресу из токена, а встроенное
+  # сопоставление области почты authentik с 2025.10 возвращает
+  # email_verified=false, — поэтому у поставщика своё сопоставление.
+  - id: hp-scope-email
+    model: authentik_providers_oauth2.scopemapping
+    identifiers:
+      name: "Headplane email (verified)"
+    attrs:
+      scope_name: email
+      description: Email address with email_verified set to true
+      expression: |
+        return {
+            "email": request.user.email,
+            "email_verified": True,
+        }
+
+  - id: hp-group
+    model: authentik_core.group
+    identifiers:
+      name: access-headscale
+
+  # authentik убрал столбец is_superuser из таблицы пользователей: теперь это
+  # свойство, которое сообщает о членстве в группе с признаком суперпользователя
+  # (из коробки — «authentik Admins»), поэтому выражение ниже пропускает любого
+  # администратора authentik без второго членства в группе.
+  - id: hp-policy-superuser
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: "Headplane SSO: group members or superusers"
+    attrs:
+      execution_logging: true
+      expression: |
+        return request.user.is_superuser or ak_is_group_member(request.user, name="access-headscale")
+
+  - id: provider-headplane
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers:
+      name: headplane
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: headplane
+      client_secret: ${headplane__oidc_client_secret}
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      redirect_uris:
+        - matching_mode: strict
+          url: https://${headscale__domain}/admin/oidc/callback
+          redirect_uri_type: authorization
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+        - !KeyOf hp-scope-email
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, offline_access]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      include_claims_in_id_token: true
+      # token_validity_seconds исчез из модели поставщика в authentik 2026.8,
+      # а неизвестные атрибуты импортируются молча, поэтому срок жизни задают
+      # полем duration.
+      access_token_validity: "hours=8"
+
+  - id: app-headplane
+    model: authentik_core.application
+    identifiers:
+      slug: headplane
+    attrs:
+      name: Headplane
+      provider: !Find [authentik_providers_oauth2.oauth2provider, [name, headplane]]
+      launch_url: https://${headscale__domain}/admin
+      policy_engine_mode: any
+
+  # Пропуск определяют политики приложения, а не поставщика OAuth2: поставщик —
+  # не объект привязки политик и именно с ним говорит сторонний клиент. Режим по
+  # умолчанию «any», поэтому достаточно прохождения любой из привязок.
+  # identifiers у записи со схемой обязательны: импортер сопоставляет по ним
+  # существующие объекты и отказывается от записи без них, хотя привязку политики
+  # руками никто не ищет.
+  - id: hp-binding-group
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-headplane
+      group: !KeyOf hp-group
+      order: 0
+    attrs:
+      enabled: true
+      negate: false
+      timeout: 30
+      failure_result: false
+
+  - id: hp-binding-superuser
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-headplane
+      policy: !KeyOf hp-policy-superuser
+      order: 1
+    attrs:
+      enabled: true
+      negate: false
+      timeout: 30
+      failure_result: false

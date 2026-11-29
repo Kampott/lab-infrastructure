@@ -1,0 +1,17 @@
+services:
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:16.0.5
+    container_name: forgejo
+    restart: unless-stopped
+    environment:
+      USER_UID: 1000
+      USER_GID: 1000
+      FORGEJO__service__DISABLE_REGISTRATION: "false"
+    ports:
+      - "13000:3000"
+      - "8023:22"
+    volumes:
+      - forgejo_data:/data
+
+volumes:
+  forgejo_data:

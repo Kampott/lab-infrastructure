@@ -1,0 +1,37 @@
+---
+const { site } = Astro.props;
+const { contacts } = site;
+const tel = `tel:${contacts.phone.replace(/[^+\d]/g, "")}`;
+---
+<section class="section contacts-section" id="contacts" aria-labelledby="contacts-title">
+  <div class="shell">
+    <div class="contact-card reveal">
+      <div class="contact-heading">
+        <p class="eyebrow">{contacts.eyebrow}</p>
+        <h2 id="contacts-title">{contacts.title}</h2>
+      </div>
+
+      <div class="contact-main">
+        <div class="contact-person">
+          <img src={contacts.person.photo.src} alt={contacts.person.photo.alt} loading="lazy" />
+          <div>
+            <p class="contact-role">{contacts.person.role}</p>
+            <h3>{contacts.person.name}</h3>
+            <p>{contacts.person.description}</p>
+            <div class="profile-links">
+              {contacts.profiles.map((profile) => <a href={profile.url} target="_blank" rel="noopener noreferrer">{profile.label}<span aria-hidden="true">↗</span></a>)}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="contact-side">
+        <div class="contact-links">
+          <a href={tel}><span><small>{site.ui.phoneLabel}</small>{contacts.phone}</span><span aria-hidden="true">↗</span></a>
+          {contacts.emails.map((email) => <a href={`mailto:${email}`}><span><small>{site.ui.emailLabel}</small>{email}</span><span aria-hidden="true">↗</span></a>)}
+          <a href={contacts.organization.url} target="_blank" rel="noopener noreferrer"><span><small>{site.ui.profileLabel}</small>{contacts.organization.name}</span><span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,55 @@
+# Environment
+.env
+.env.*
+!services/authentik/.env.example
+relay.toml
+
+# Certificates
+cert.pem
+key.pem
+caddy-local-root.crt
+config/certs/caddy-local-ca.pem
+config/certs/caddy-local-ca.key
+
+# Docker volumes
+volumes/
+data/
+services/relay/relay.toml
+
+# Backups
+backups/
+
+# Logs
+*.log
+
+# IDE
+.vscode/
+.idea/
+venv
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Caddyfile
+services/caddy/Caddyfile
+/services/authentik/blueprints/headscale-oidc.yaml
+/services/authentik/blueprints/headplane-oidc.yaml
+/services/authentik/blueprints/branding.yaml
+/services/authentik/blueprints/approval-outpost.yaml
+/services/authentik/blueprints/vaultwarden-oidc.yaml
+/services/authentik/blueprints/nas-oidc.yaml
+/services/authentik/blueprints/nas-ldap.yaml
+/services/authentik/blueprints/gitlab-oidc.yaml
+/services/authentik/blueprints/clearml-oidc.yaml
+
+services/control-plane/tests/
+
+/services/headscale/headscale/lib
+/services/headscale/headplane/lib
+/services/headscale/headscale/config.yaml
+/services/headscale/headscale/derp.yaml
+/services/headscale/headplane/config.yaml
+
+config/
+relay_private.pem

@@ -1,0 +1,210 @@
+---
+interface Props {
+  lang: string;
+  title: string;
+  description: string;
+}
+const { title, description, lang } = Astro.props;
+---
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#07110f" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content={`/media/${lang}/brand/labid-identity.jpg`} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+    <link rel="stylesheet" href="/global.css" />
+    <title>{title}</title>
+  </head>
+  <body>
+    <slot />
+    <dialog class="lightbox" data-lightbox><img alt="" /></dialog>
+    <script is:inline>
+      const header = document.querySelector('[data-header]');
+      const updateHeader = () => header?.classList.toggle('is-scrolled', window.scrollY > 24);
+      updateHeader();
+      addEventListener('scroll', updateHeader, { passive: true });
+
+      const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const revealItems = [...document.querySelectorAll('.reveal, .reveal-fade')];
+      const projectScenes = [...document.querySelectorAll('[data-project-scene]')];
+
+      const clamp01 = (value) => Math.max(0, Math.min(1, value));
+      const smootherstep = (value) => {
+        const x = clamp01(value);
+        return x * x * x * (x * (x * 6 - 15) + 10);
+      };
+
+      let revealScheduled = false;
+      const revealLerp = 0.16;
+      const revealState = revealItems.map(() => 0);
+      const updateReveal = () => {
+        revealScheduled = false;
+        const viewportHeight = innerHeight;
+        const remaining = Math.max(0, document.documentElement.scrollHeight - viewportHeight - scrollY);
+        const start = viewportHeight * 1.02;
+        const end = viewportHeight * 0.3;
+        let settling = false;
+        revealItems.forEach((item, index) => {
+          const rect = item.getBoundingClientRect();
+          const progress = clamp01((start - rect.top) / (start - end));
+          const reach = clamp01((start - (rect.top - remaining)) / (start - end));
+          const ratio = reach < 1 && reach > 0.001 ? progress / reach : progress;
+          const target = smootherstep(ratio);
+          if (reducedMotion) {
+            revealState[index] = target;
+            item.style.setProperty('--reveal-progress', target.toFixed(4));
+            return;
+          }
+          const next = revealState[index] + (target - revealState[index]) * revealLerp;
+          const settled = Math.abs(target - next) < 0.0004;
+          revealState[index] = settled ? target : next;
+          if (!settled) settling = true;
+          item.style.setProperty('--reveal-progress', revealState[index].toFixed(4));
+        });
+        if (settling) scheduleReveal();
+      };
+      const scheduleReveal = () => {
+        if (revealScheduled) return;
+        revealScheduled = true;
+        requestAnimationFrame(updateReveal);
+      };
+      updateReveal();
+      addEventListener('scroll', scheduleReveal, { passive: true });
+      addEventListener('resize', scheduleReveal, { passive: true });
+
+      if (!reducedMotion && projectScenes.length) {
+        const headerHeight = 84;
+        const baseScale = 1;
+        const zoomLerp = 0.16;
+        const zoomInEnd = 0.35;
+        const zoomOutStart = 0.65;
+        const zoomOutRange = 0.35;
+        const easeInOutSine = (value) => {
+          const x = clamp01(value);
+          return -(Math.cos(Math.PI * x) - 1) / 2;
+        };
+
+        const setViewportAspect = () => {
+          const availableHeight = Math.max(1, innerHeight - headerHeight);
+          document.documentElement.style.setProperty('--project-viewport-ratio', `${innerWidth} / ${availableHeight}`);
+        };
+        setViewportAspect();
+
+        const scenes = projectScenes.map((scene) => ({
+          scene,
+          card: scene.querySelector('[data-project-card]')
+        }));
+
+        let targetScale = 1;
+        const measureTarget = () => {
+          const sample = scenes.find((entry) => entry.card);
+          if (!sample) return;
+          const stickyHeight = Math.max(1, innerHeight - headerHeight);
+          targetScale = Math.max(baseScale, Math.min(
+            innerWidth / sample.card.offsetWidth,
+            stickyHeight / sample.card.offsetHeight
+          ));
+        };
+        measureTarget();
+
+        let projectScheduled = false;
+        const sceneScale = scenes.map(() => baseScale);
+        const clearScene = (entry) => {
+          entry.scene.classList.remove('is-zooming');
+          entry.card?.style.removeProperty('--zoom');
+        };
+        const updateProjects = () => {
+          projectScheduled = false;
+          if (innerWidth <= 1100) {
+            scenes.forEach((entry, index) => {
+              sceneScale[index] = baseScale;
+              clearScene(entry);
+            });
+            return;
+          }
+          const stickyHeight = Math.max(1, innerHeight - headerHeight);
+          const leadIn = innerHeight * 0.45;
+          let settling = false;
+          scenes.forEach((entry, index) => {
+            if (!entry.card) return;
+            const top = entry.scene.getBoundingClientRect().top;
+            const travel = Math.max(1, entry.scene.offsetHeight - stickyHeight);
+            const progress = clamp01((headerHeight + leadIn - top) / (travel + leadIn));
+            const grow = easeInOutSine(clamp01(progress / zoomInEnd));
+            const shrink = easeInOutSine(clamp01((progress - zoomOutStart) / zoomOutRange));
+            const target = baseScale + (targetScale - baseScale) * (grow * (1 - shrink));
+            const next = sceneScale[index] + (target - sceneScale[index]) * zoomLerp;
+            const settled = Math.abs(target - next) < 0.0004;
+            sceneScale[index] = settled ? target : next;
+            if (!settled) settling = true;
+            if (sceneScale[index] <= baseScale + 0.0005) {
+              clearScene(entry);
+              return;
+            }
+            entry.scene.classList.add('is-zooming');
+            entry.card.style.setProperty('--zoom', sceneScale[index].toFixed(4));
+          });
+          if (settling) scheduleProjects();
+        };
+        const scheduleProjects = () => {
+          if (projectScheduled) return;
+          projectScheduled = true;
+          requestAnimationFrame(updateProjects);
+        };
+        updateProjects();
+        addEventListener('scroll', scheduleProjects, { passive: true });
+        addEventListener('resize', () => {
+          setViewportAspect();
+          measureTarget();
+          scheduleProjects();
+        }, { passive: true });
+      }
+
+      const lightbox = document.querySelector('[data-lightbox]');
+      if (lightbox) {
+        const lightboxImage = lightbox.querySelector('img');
+        let closing = false;
+        const closeLightbox = () => {
+          if (closing) return;
+          closing = true;
+          lightbox.classList.remove('is-open');
+          const finish = () => {
+            lightbox.removeEventListener('transitionend', finish);
+            clearTimeout(closeTimer);
+            lightbox.close();
+            closing = false;
+          };
+          if (reducedMotion) {
+            finish();
+            return;
+          }
+          lightboxImage.addEventListener('transitionend', finish);
+          const closeTimer = setTimeout(finish, 420);
+        };
+        for (const media of document.querySelectorAll('[data-project-card] .project-media img')) {
+          media.addEventListener('click', () => {
+            lightboxImage.src = media.currentSrc || media.src;
+            lightboxImage.alt = media.alt;
+            lightbox.classList.remove('is-open');
+            lightbox.showModal();
+            void lightbox.offsetWidth;
+            lightbox.classList.add('is-open');
+          });
+        }
+        lightbox.addEventListener('click', closeLightbox);
+        lightbox.addEventListener('cancel', (event) => {
+          event.preventDefault();
+          closeLightbox();
+        });
+      }
+
+      if (reducedMotion) document.documentElement.classList.add('reduced-motion');
+    </script>
+  </body>
+</html>

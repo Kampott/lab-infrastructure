@@ -1,0 +1,110 @@
+# scripts/render.sh превращает этот файл в vaultwarden-oidc.yaml (в git не попадает).
+# Создаёт поставщика OIDC и приложение для входа vaultwarden через authentik.
+#
+# Доступ закрыт группой authentik "vaultwarden" (членство ведётся вручную в
+# интерфейсе authentik) либо членством в группе суперпользователя authentik —
+# так одна неверно настроенная группа не запирает последнего администратора.
+version: 1
+metadata:
+  name: Vaultwarden OIDC provider
+  labels:
+    blueprints.goauthentik.io/description: OIDC provider + application for vaultwarden SSO
+
+entries:
+  # Vaultwarden отклоняет вход, где заявка email_verified ложна, а встроенное
+  # сопоставление области почты authentik с 2025.10 возвращает false, — поэтому
+  # у поставщика своё сопоставление.
+  - id: vw-scope-email
+    model: authentik_providers_oauth2.scopemapping
+    identifiers:
+      name: "Vaultwarden email (verified)"
+    attrs:
+      scope_name: email
+      description: Email address with email_verified set to true
+      expression: |
+        return {
+            "email": request.user.email,
+            "email_verified": True,
+        }
+
+  - id: vw-group
+    model: authentik_core.group
+    identifiers:
+      name: vaultwarden
+
+  # authentik убрал столбец is_superuser из таблицы пользователей: теперь это
+  # свойство, которое сообщает о членстве в группе с признаком суперпользователя
+  # (из коробки — «authentik Admins»), поэтому выражение ниже пропускает любого
+  # администратора authentik без второго членства в группе.
+  - id: vw-policy-superuser
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: "Vaultwarden SSO: group members or superusers"
+    attrs:
+      execution_logging: true
+      expression: |
+        return request.user.is_superuser or ak_is_group_member(request.user, name="vaultwarden") or ak_is_group_member(request.user, name="access-vaultwarden")
+
+  - id: provider-vaultwarden
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers:
+      name: vaultwarden
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: vaultwarden
+      client_secret: ${vaultwarden__oidc_client_secret}
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_token_validity: "hours=8"
+      redirect_uris:
+        - matching_mode: strict
+          url: https://${vaultwarden__domain}/identity/connect/oidc-signin
+          redirect_uri_type: authorization
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+        - !KeyOf vw-scope-email
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, offline_access]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      include_claims_in_id_token: true
+
+  - id: app-vaultwarden
+    model: authentik_core.application
+    identifiers:
+      slug: vaultwarden
+    attrs:
+      name: Vaultwarden
+      provider: !Find [authentik_providers_oauth2.oauth2provider, [name, vaultwarden]]
+      launch_url: https://${vaultwarden__domain}/
+      policy_engine_mode: any
+
+  # Пропуск определяют политики приложения, а не поставщика OAuth2: поставщик —
+  # не объект привязки политик и именно с ним говорит сторонний клиент. Режим по
+  # умолчанию «any», поэтому достаточно прохождения любой из привязок.
+  # identifiers у записи со схемой обязательны: импортер сопоставляет по ним
+  # существующие объекты и отказывается от записи без них, хотя привязку политики
+  # руками никто не ищет.
+  - id: vw-binding-group
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-vaultwarden
+      group: !KeyOf vw-group
+      order: 0
+    attrs:
+      enabled: true
+      negate: false
+      timeout: 30
+      failure_result: false
+
+  - id: vw-binding-superuser
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-vaultwarden
+      policy: !KeyOf vw-policy-superuser
+      order: 1
+    attrs:
+      enabled: true
+      negate: false
+      timeout: 30
+      failure_result: false

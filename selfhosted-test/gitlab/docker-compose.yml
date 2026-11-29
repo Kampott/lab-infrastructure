@@ -1,0 +1,37 @@
+services:
+  gitlab:
+    image: gitlab/gitlab-ce:19.4.0-ce.0
+    container_name: gitlab
+    restart: unless-stopped
+    hostname: localhost
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url "http://localhost:${GITLAB_HTTP_PORT:-8080}"
+        gitlab_rails['gitlab_shell_ssh_port'] = ${GITLAB_SSH_PORT:-8022}
+        # nginx занимает порт 8080 из external_url, поэтому внутренний TCP-порт Puma сдвигаем
+        puma['port'] = 9080
+        puma['worker_processes'] = 2
+        sidekiq['max_concurrency'] = 5
+        gitlab_rails['time_zone'] = 'UTC'
+      GITLAB_ROOT_PASSWORD: ${GITLAB_ROOT_PASSWORD:-gitlab-test-password}
+      GITLAB_ROOT_EMAIL: ${GITLAB_ROOT_EMAIL:-root@example.local}
+    ports:
+      - "${GITLAB_HTTP_PORT:-8080}:${GITLAB_HTTP_PORT:-8080}"
+      - "${GITLAB_HTTPS_PORT:-8443}:443"
+      - "${GITLAB_SSH_PORT:-8022}:22"
+    shm_size: '256m'
+    volumes:
+      - gitlab_config:/etc/gitlab
+      - gitlab_logs:/var/log/gitlab
+      - gitlab_data:/var/opt/gitlab
+    healthcheck:
+      test: ["CMD-SHELL", "gitlab-healthcheck"]
+      interval: 60s
+      timeout: 20s
+      retries: 10
+      start_period: 300s
+
+volumes:
+  gitlab_config:
+  gitlab_logs:
+  gitlab_data:

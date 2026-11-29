@@ -1,0 +1,53 @@
+services:
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    container_name: minio-server
+    restart: always
+    ports:
+      - "9000:9000" # API для приложений
+      - "9001:9001" # Веб-консоль управления
+    environment:
+      MINIO_ROOT_USER: ${minio__root_user}
+      MINIO_ROOT_PASSWORD: ${minio__root_password}
+    volumes:
+      - /volume1/docker/minio/minio_data:/data
+    networks:
+      - minio_network
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio-init:
+    image: pgsty/mc:latest
+    container_name: minio-configurator
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - minio_network
+    environment:
+      MINIO_ROOT_USER: ${minio__root_user}
+      MINIO_ROOT_PASSWORD: ${minio__root_password}
+      MINIO_NEW_USER: ${MINIO_NEW_USER}
+      MINIO_NEW_PASSWORD: ${MINIO_NEW_PASSWORD}
+    entrypoint: >
+      /bin/sh -c "
+        mc alias set myminio http://minio:9000 \"$MINIO_ROOT_USER\" \"$MINIO_ROOT_PASSWORD\";
+        echo 'Проверка и создание пользователя...';
+        if ! mc admin user info myminio \"$MINIO_NEW_USER\" > /dev/null 2>&1; then
+          mc admin user add myminio \"$MINIO_NEW_USER\" \"$MINIO_NEW_PASSWORD\";
+          mc admin policy attach myminio readwrite consoleAdmin --user \"$MINIO_NEW_USER\";
+          echo 'Пользователь успешно создан!';
+        else
+          mc admin policy attach myminio readwrite consoleAdmin --user \"$MINIO_NEW_USER\";
+          echo 'Пользователь существует, политики веб-интерфейса обновлены.';
+        fi
+      "
+
+networks:
+  minio_network:
+    driver: bridge

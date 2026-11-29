@@ -1,0 +1,88 @@
+# scripts/render.sh превращает этот файл в nas-ldap.yaml (в git не попадает).
+# Каталог LDAP для Synology DSM: DSM читает пользователей и группы из authentik,
+# заводить учётные записи в DSM руками не нужно. Сам вход остаётся OIDC
+# (nas-oidc.yaml); LDAP лишь заставляет аккаунты «существовать» и несёт группы.
+#
+# На стороне DSM (Панель управления → Область/LDAP → LDAP):
+#   Сервер    <LAN-IP этого хоста>:389  (простой LDAP, только сеть лабы)
+#   Base DN   DC=ldap,DC=goauthentik,DC=io
+#   Root DN   cn=ldapservice,ou=users,DC=ldap,DC=goauthentik,DC=io
+#   Пароль    значение ${nas__ldap_bind_password} из .env
+#
+# Пароль ставит этот blueprint: сериализатор пользователей authentik принимает
+# открытый пароль только в контексте blueprint, поэтому ручного шага в
+# интерфейсе нет. Роль даёт право «Search full LDAP directory» на уровне модели —
+# корневой bind DSM обязан перечислить всех пользователей и группы, а не только
+# записи сервисной учётной записи.
+version: 1
+metadata:
+  name: Synology DSM LDAP directory
+  labels:
+    blueprints.goauthentik.io/description: LDAP provider + outpost for the Synology DSM directory
+
+entries:
+  - id: nas-ldap-role
+    model: authentik_rbac.role
+    state: present
+    identifiers:
+      name: LDAP search
+    attrs:
+      name: LDAP search
+      permissions:
+        - authentik_providers_ldap.search_full_directory
+
+  - id: nas-ldap-service-user
+    model: authentik_core.user
+    state: present
+    identifiers:
+      username: ldapservice
+    attrs:
+      name: LDAP service account
+      password: ${nas__ldap_bind_password}
+      roles:
+        - !KeyOf nas-ldap-role
+
+  - id: nas-ldap-provider
+    model: authentik_providers_ldap.ldapprovider
+    state: present
+    identifiers:
+      name: nas-ldap
+    attrs:
+      name: nas-ldap
+      base_dn: DC=ldap,DC=goauthentik,DC=io
+      # Bind Flow — поток аутентификации, который по умолчанию использует форма
+      # LDAP authentik (поток аутентификации бренда): идентификация и пароль.
+      # DSM не дописывает коды OTP к bind, а люди входят в DSM по OIDC, а не по
+      # паролю LDAP.
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+
+  # Приложение обязательно: служебный запрос LDAP-outpost'а
+  # (/api/v3/outposts/ldap/) отдаёт только те провайдеры, у которых есть
+  # application или backchannel_application. Без приложения outpost получает
+  # пустой список и падает с «no ldap provider defined». meta_hide убирает
+  # ярлык из библиотеки: каталог читают по outpost'у, а не по ярлыку.
+  - id: nas-ldap-app
+    model: authentik_core.application
+    state: present
+    identifiers:
+      slug: nas-ldap
+    attrs:
+      name: nas-ldap
+      provider: !KeyOf nas-ldap-provider
+      meta_hide: true
+
+  - id: nas-ldap-outpost
+    model: authentik_outposts.outpost
+    state: present
+    identifiers:
+      name: lab-ldap-outpost
+    attrs:
+      name: lab-ldap-outpost
+      type: ldap
+      config:
+        authentik_host: http://authentik-server:9000
+        authentik_host_browser: https://${authentik__domain}
+        log_level: info
+        refresh_interval: minutes=5
+      providers: [!KeyOf nas-ldap-provider]

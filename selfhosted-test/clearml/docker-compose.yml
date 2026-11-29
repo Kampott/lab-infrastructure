@@ -1,0 +1,115 @@
+services:
+  apiserver:
+    image: clearml/server:2.4.0
+    container_name: clearml-apiserver
+    command: apiserver
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      fileserver:
+        condition: service_started
+    environment:
+      CLEARML_ELASTIC_SERVICE_HOST: elasticsearch
+      CLEARML_ELASTIC_SERVICE_PORT: 9200
+      CLEARML_MONGODB_SERVICE_HOST: mongo
+      CLEARML_MONGODB_SERVICE_PORT: 27017
+      CLEARML_REDIS_SERVICE_HOST: redis
+      CLEARML_REDIS_SERVICE_PORT: 6379
+      CLEARML_SERVER_DEPLOYMENT_TYPE: docker
+      CLEARML__apiserver__pre_populate__enabled: "true"
+    ports:
+      - "8008:8008"
+    volumes:
+      - clearml_logs:/var/log/clearml
+      - clearml_config:/opt/clearml/config
+      - clearml_files:/mnt/fileserver
+
+  webserver:
+    image: clearml/server:2.4.0
+    container_name: clearml-webserver
+    command: webserver
+    restart: unless-stopped
+    depends_on:
+      - apiserver
+    ports:
+      - "8081:80"
+
+  fileserver:
+    image: clearml/server:2.4.0
+    container_name: clearml-fileserver
+    command: fileserver
+    restart: unless-stopped
+    environment:
+      CLEARML__fileserver__delete__allow_batch: "true"
+    ports:
+      - "8082:8081"
+    volumes:
+      - clearml_logs:/var/log/clearml
+      - clearml_config:/opt/clearml/config
+      - clearml_files:/mnt/fileserver
+
+  elasticsearch:
+    image: elasticsearch:8.19.9
+    container_name: clearml-elasticsearch
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:9200/_cluster/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      cluster.name: clearml
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - clearml_elastic_data:/usr/share/elasticsearch/data
+
+  mongo:
+    image: mongo:8.0.15
+    container_name: clearml-mongo
+    restart: unless-stopped
+    command: --setParameter internalQueryMaxBlockingSortMemoryUsageBytes=196100200
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.runCommand(\"ping\").ok' | grep 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    volumes:
+      - clearml_mongo_db:/data/db
+      - clearml_mongo_cfg:/data/configdb
+
+  redis:
+    image: redis:8.2.3
+    container_name: clearml-redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - clearml_redis_data:/data
+
+volumes:
+  clearml_logs:
+  clearml_config:
+  clearml_files:
+  clearml_elastic_data:
+  clearml_mongo_db:
+  clearml_mongo_cfg:
+  clearml_redis_data:
