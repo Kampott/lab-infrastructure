@@ -158,3 +158,12 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --force-re
   ```
 
   и впишите результат в `.env` как `control_plane__relay_private_key`. После запуска получите соответствующий открытый ключ командой `curl -k https://cp.<домен>/keys/public` и замените им значение `public_key` в `services/relay/relay.toml.template` (вместе с ним при необходимости и `key_id`).
+
+
+## Деплой в WSL (dev)
+
+`push dev` → CI → `workflow_run` → `Deploy (local PC)` → SSH в WSL
+→ `/home/deploy/lab-infrastructure-deploy`. Submodule-логика убрана:
+каталоги `selfhosted-test/` и `services/labid-landing/` уже в репозитории.
+`.env` на ПК локальный и не перезаписывается из GitHub.
+ACL Tailscale не менялся.

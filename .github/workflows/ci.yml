@@ -2,11 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, dev]
   pull_request:
     paths-ignore: ["**/*.md"]
 
-# каждый новый коммит в ветку отменяет предыдущий незавершённый прогон
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -19,12 +18,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Checkout submodules
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.SUBMODULE_TOKEN }}@github.com/shnikita-cr/".insteadOf "https://github.com/shnikita-cr/"
-          git submodule sync --recursive
-          git submodule update --init --recursive
-
       - name: Prepare .env from env.example (deterministic, no secrets needed for build)
         run: cp env.example .env
 
@@ -35,8 +28,7 @@ jobs:
         run: bash scripts/render.sh
 
       - name: Validate compose config
-        run: |
-          docker compose config --quiet
+        run: docker compose config --quiet
 
       - name: Build all images via docker compose
         run: docker compose -f docker-compose.yml build

@@ -1,0 +1,89 @@
+name: Deploy (local PC)
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "dev или 40-символьный SHA"
+        required: false
+        default: dev
+
+concurrency:
+  group: deploy-local-pc
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'dev')
+      }}
+    runs-on: ubuntu-latest
+    environment: local-pc
+    steps:
+      - name: Resolve ref
+        id: target
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "ref=${{ inputs.ref }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ vars.PC_TS_IP }}
+
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ vars.PC_TS_IP }}
+          username: ${{ vars.PC_SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY_PC }}
+          port: ${{ vars.PC_SSH_PORT }}
+          command_timeout: 30m
+          script: |
+            set -e
+            REF='${{ steps.target.outputs.ref }}'
+            sudo chown -R "$(whoami)":"$(whoami)" /home/deploy/lab-infrastructure-deploy 2>/dev/null || chown -R "$(whoami)":"$(whoami)" /home/deploy/lab-infrastructure-deploy 2>/dev/null || true
+            cd /home/deploy/lab-infrastructure-deploy
+            git config --global --add safe.directory /home/deploy/lab-infrastructure-deploy || true
+            git fetch origin
+            if [ "$REF" = "dev" ]; then REF=$(git rev-parse origin/dev); fi
+            git checkout -f --detach "$REF"
+            git reset --hard "$REF"
+            # .env НЕ перезаписываем из GitHub — он локальный, с headplane__api_key
+            test -f .env || { echo "ERROR: .env missing on PC"; exit 1; }
+            headplane_key=$(grep '^headplane__api_key=' .env | cut -d= -f2- | tr -d '\r"')
+            case "$headplane_key" in
+              hskey-api-*) ;;
+              *) echo "ERROR: headplane__api_key in PC .env must be hskey-api-..."; exit 1 ;;
+            esac
+            rm -f services/caddy/Caddyfile services/relay/relay.toml \
+              services/headscale/headscale/config.yaml services/headscale/headscale/derp.yaml \
+              services/headscale/headplane/config.yaml \
+              services/authentik/blueprints/headscale-oidc.yaml services/authentik/blueprints/headplane-oidc.yaml \
+              services/authentik/blueprints/branding.yaml services/authentik/blueprints/approval-outpost.yaml \
+              services/authentik/blueprints/vaultwarden-oidc.yaml services/authentik/blueprints/nas-oidc.yaml \
+              services/authentik/blueprints/nas-ldap.yaml services/authentik/blueprints/gitlab-oidc.yaml \
+              services/authentik/blueprints/clearml-oidc.yaml
+            bash scripts/render.sh
+            bash scripts/setup-volumes.sh
+            docker compose version >/dev/null 2>&1 || { echo "ERROR: docker compose v2 required on PC"; exit 1; }
+            docker compose --env-file .env -f docker-compose.yml -f docker-compose.local.yml config --quiet
+            docker compose --env-file .env -f docker-compose.yml -f docker-compose.local.yml up -d --build
+            docker compose --env-file .env -f docker-compose.yml -f docker-compose.local.yml up -d --force-recreate caddy relay_server derper headscale headplane authentik_server authentik_worker
+            docker compose --env-file .env -f monitoring/docker-compose.yml config --quiet
+            docker compose --env-file .env -f monitoring/docker-compose.yml up -d
+            docker image prune -f
